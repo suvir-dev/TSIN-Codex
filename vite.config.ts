@@ -140,6 +140,12 @@ export default defineConfig(({ mode }) => ({
     // `npm run dev:https`: a self-signed certificate, so phones on the LAN get the secure context the microphone needs.
     mode === "https" && basicSsl(),
   ],
+  // Pre-bundle dependencies that are imported lazily (ggwave) or only by some
+  // screens, so the dev server never re-bundles mid-session and leaves an open
+  // page pointing at an outdated copy.
+  optimizeDeps: {
+    include: ["ggwave", "qrcode", "@noble/curves/ed25519.js", "@noble/hashes/sha2.js"],
+  },
   test: {
     include: ["src/**/*.test.ts", "server/**/*.test.ts"],
   },
