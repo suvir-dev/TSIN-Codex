@@ -6,6 +6,8 @@ Chirp is a browser app for sending short text messages between nearby devices us
 
 Messages are turned into sound and back by [ggwave](https://github.com/ggerganov/ggwave) (npm `ggwave`, MIT). The top bar says **Decoder: ggwave**. Chirp sends the UTF-8 text plus a CRC-16 as the ggwave payload, using ggwave's audible normal protocol (about 1.9–6.2 kHz). The receiver decodes while it listens and shows a message only when its checksum passes. See [the protocol](docs/protocol.md).
 
+While listening, the receiver shows when it's picking up sound in the band, and says so if that sound ended without a message it could decode.
+
 A **Frequency band** control moves the tones anywhere from 1.9 kHz up to 21.8 kHz, with **Audible** and **Ultrasound** (15–19.3 kHz) presets. Step two laptops up together to find where they stop hearing each other.
 
 On MacBook Air speaker-to-microphone recordings:

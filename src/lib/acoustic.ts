@@ -4,3 +4,4 @@ export * from "./protocol";
 export * from "./wave";
 export * from "./channel";
 export * from "./audio";
+export * from "./signal";

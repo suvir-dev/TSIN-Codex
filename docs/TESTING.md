@@ -75,6 +75,12 @@ Both laptops must use the same **Frequency band**. The band is locked while list
 
 Keep the volume moderate. High-frequency tones can be unpleasant even when they are hard to hear, and small speakers have limits. Some people, especially younger ones, can hear 15–17 kHz.
 
+### When a message doesn't arrive
+
+While listening, the receiver card shows **Picking up a signal…** when there is sound in the band. If that sound ends without a message, it says it heard something but couldn't decode it, or that the message arrived damaged. That tells two problems apart:
+- **Nothing was heard:** the tones aren't reaching the microphone at all. Check the volume, distance, and that both laptops use the same band.
+- **Heard, but not decoded:** the tones arrive, but too weak or too noisy. Move closer, raise the volume, or move both laptops to a lower band. In a noisy room, a band around 11–13 kHz holds up much better than **Ultrasound**, because laptop speakers and microphones are far weaker above 15 kHz.
+
 ### When a message fails: save the recording
 
 On the receiving laptop, open the app with `?save-captures` added to the address, for example `http://127.0.0.1:5173/?save-captures`. Repeat the test and press **Stop**. The dev server saves what the microphone heard to `captures/<time>-receiver.wav` in that laptop's checkout. That folder is ignored by git.

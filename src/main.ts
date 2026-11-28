@@ -1,6 +1,7 @@
 import "./style.css";
 import type {
   ChirpPort,
+  ReceiverSignal,
   ReceiverState,
   SimulationConditions,
   SoundSettings,
@@ -25,6 +26,13 @@ const audioPort: ChirpPort = {
         else if (state === "warning") handlers.onStatus("listening", message);
         // "received" needs no status change: onMessage shows the text and listening continues.
       },
+      onSignal: (feedback) => {
+        const signal: ReceiverSignal = feedback.type === "undecoded"
+          ? { kind: "undecoded", reason: feedback.reason, durationMs: feedback.durationMs }
+          : { kind: feedback.type };
+        handlers.onSignal?.(signal);
+      },
+      onLevel: ({ levelDb, floorDb }) => handlers.onLevel?.(Math.min(1, Math.max(0, (levelDb - floorDb) / 30))),
     }, settings);
   },
   async stopReceive() {
@@ -80,6 +88,8 @@ export function mountApp(root: HTMLElement, port?: ChirpPort): void {
   const receiveStatus = requiredElement<HTMLParagraphElement>("#receive-status");
   const receivedText = requiredElement<HTMLParagraphElement>("#received-text");
   const receivedTime = requiredElement<HTMLTimeElement>("#received-time");
+  const statusCard = requiredElement<HTMLElement>(".receiver-status-card");
+  const signalVisual = requiredElement<HTMLElement>(".signal-visual");
   const noiseInput = requiredElement<HTMLInputElement>("#noise-level");
   const noiseValue = requiredElement<HTMLOutputElement>("#noise-value");
   const echoInput = requiredElement<HTMLInputElement>("#echo-level");
@@ -96,6 +106,56 @@ export function mountApp(root: HTMLElement, port?: ChirpPort): void {
   let listening = false;
   let receiverState: ReceiverState = port ? "ready" : "unsupported";
   let bandStartHz = loadBandStart();
+  let undecodedTimer: number | undefined;
+  let pendingLevel: number | null = null;
+
+  function setLevel(level: number): void {
+    // Coalesce updates to one per animation frame.
+    if (pendingLevel === null) {
+      requestAnimationFrame(() => {
+        signalVisual.style.setProperty("--level", (pendingLevel ?? 0).toFixed(2));
+        pendingLevel = null;
+      });
+    }
+    pendingLevel = level;
+  }
+
+  function clearSignal(): void {
+    window.clearTimeout(undecodedTimer);
+    delete statusCard.dataset.signal;
+    signalVisual.style.setProperty("--level", "0");
+  }
+
+  function showSignal(signal: ReceiverSignal): void {
+    if (receiverState !== "listening") return;
+    if (signal.kind === "hearing") {
+      window.clearTimeout(undecodedTimer);
+      statusCard.dataset.signal = "hearing";
+      receiverStatus.textContent = "Picking up a signal…";
+      receiveStatus.textContent = `Hearing sound on ${describeBand(bandStartHz)}. Decoding as it arrives.`;
+      receiveStatus.dataset.tone = "active";
+    } else if (signal.kind === "quiet") {
+      if (statusCard.dataset.signal === "hearing") {
+        delete statusCard.dataset.signal;
+        receiverStatus.textContent = "Listening for a nearby signal";
+        receiveStatus.textContent = "The sound stopped. Finishing the decode…";
+      }
+    } else {
+      statusCard.dataset.signal = "undecoded";
+      receiverStatus.textContent = signal.reason === "damaged" ? "Heard a damaged message" : "Heard something, couldn’t decode it";
+      const seconds = signal.durationMs >= 1_000 ? ` for ${(signal.durationMs / 1000).toFixed(1)} s` : "";
+      receiveStatus.textContent = signal.reason === "damaged"
+        ? "A message arrived but failed its checksum, so it isn’t shown. Ask the sender to try again, closer or somewhere quieter."
+        : `Heard sound on this band${seconds}, but no message came through. If someone was sending, try moving closer, turning their volume up, or both switching to a lower band.`;
+      receiveStatus.dataset.tone = "error";
+      window.clearTimeout(undecodedTimer);
+      undecodedTimer = window.setTimeout(() => {
+        if (statusCard.dataset.signal !== "undecoded") return;
+        delete statusCard.dataset.signal;
+        if (receiverState === "listening") receiverStatus.textContent = "Listening for a nearby signal";
+      }, 6_000);
+    }
+  }
 
   function loadBandStart(): number {
     try {
@@ -115,7 +175,7 @@ export function mountApp(root: HTMLElement, port?: ChirpPort): void {
     const { low } = bandRange(startHz);
     if (low <= AUDIBLE_BAND_START_HZ) return "Clearly audible. ggwave's standard band, and the most reliable.";
     if (low === ULTRASOUND_BAND_START_HZ) {
-      return "ggwave's ultrasound band: faint or silent for most adults. Many laptop speakers and mics get weaker up here.";
+      return "ggwave's ultrasound band: faint or silent for most adults. Laptop speakers and mics are much weaker up here; in a noisy room, try a band around 11–13 kHz.";
     }
     if (low < 14_000) return "High-pitched and audible.";
     if (low < 17_000) return "Near-ultrasound: faint or silent for most adults. Many laptop speakers and mics get weaker up here.";
@@ -165,8 +225,8 @@ export function mountApp(root: HTMLElement, port?: ChirpPort): void {
 
   function setReceiverState(state: ReceiverState, detail?: string): void {
     receiverState = state;
-    const statusCard = receiverStatus.closest<HTMLElement>(".receiver-status-card");
-    if (statusCard) statusCard.dataset.state = state;
+    statusCard.dataset.state = state;
+    if (state !== "listening") clearSignal();
     const stateLabel = {
       ready: "Ready to receive",
       "requesting-microphone": "Requesting microphone access…",
@@ -244,6 +304,8 @@ export function mountApp(root: HTMLElement, port?: ChirpPort): void {
     try {
       await port.startReceive({
         onMessage(message) {
+          clearSignal();
+          if (receiverState === "listening") receiverStatus.textContent = "Listening for a nearby signal";
           receivedText.textContent = message.text;
           receivedTime.dateTime = new Date(message.receivedAt).toISOString();
           receivedTime.textContent = formatTime(message.receivedAt);
@@ -256,6 +318,8 @@ export function mountApp(root: HTMLElement, port?: ChirpPort): void {
           }
           setReceiverState(state, detail);
         },
+        onSignal: showSignal,
+        onLevel: setLevel,
       }, settings);
       if (receiverState === "requesting-microphone" || receiverState === "ready") {
         setReceiverState("listening");

@@ -14,6 +14,8 @@ import {
   receiveAll,
 } from "./wave";
 import type { WaveEvent, WaveProfile } from "./wave";
+import { ReceptionMonitor } from "./signal";
+import type { ReceptionFeedback, ReceptionMeter } from "./signal";
 
 export type AudioIOErrorCode =
   | "audio-unsupported"
@@ -45,6 +47,10 @@ export interface ReceiveStatus {
 export interface ReceiveHandlers {
   onMessage: (message: string) => void;
   onStatus: (status: ReceiveStatus) => void;
+  /** Sound in the band that may be a message, and whether it went undecoded. */
+  onSignal?: (feedback: ReceptionFeedback) => void;
+  /** Live in-band level while listening, about 47 times a second. */
+  onLevel?: (meter: ReceptionMeter) => void;
 }
 
 /** Which frequency band to send or listen on; both devices must use the same one. */
@@ -75,7 +81,10 @@ interface CaptureSession {
   handlers: ReceiveHandlers;
   trackSettings: MediaTrackSettings;
   receiver: WaveReceiver;
+  monitor: ReceptionMonitor;
   messagesReceived: number;
+  /** Sounds heard in the band that never produced a message. */
+  undecodedHeard: number;
   /** Raw audio kept only when capture saving is enabled for debugging. */
   savedChunks: Float32Array[] | null;
   savedSamples: number;
@@ -232,6 +241,7 @@ function reportEvents(session: CaptureSession, events: WaveEvent[]): void {
   for (const event of events) {
     if (event.type === "message") {
       session.messagesReceived += 1;
+      reportSignal(session, session.monitor.noteMessage());
       try { session.handlers.onMessage(event.text); } catch { /* UI errors must not stop capture. */ }
       notifyStatus(session.handlers, {
         state: "received",
@@ -240,14 +250,17 @@ function reportEvents(session: CaptureSession, events: WaveEvent[]): void {
         trackSettings: session.trackSettings,
       });
     } else {
-      notifyStatus(session.handlers, {
-        state: "warning",
-        code: event.code,
-        message: event.message,
-        sampleRate: session.context.sampleRate,
-        trackSettings: session.trackSettings,
-      });
+      // A transmission was heard but failed its checks. The monitor reports
+      // it as damaged once the sound ends.
+      reportSignal(session, session.monitor.noteDamaged());
     }
+  }
+}
+
+function reportSignal(session: CaptureSession, feedback: ReceptionFeedback[]): void {
+  for (const item of feedback) {
+    if (item.type === "undecoded") session.undecodedHeard += 1;
+    try { session.handlers.onSignal?.(item); } catch { /* UI errors must not stop capture. */ }
   }
 }
 
@@ -342,7 +355,9 @@ export async function startReceive(
       handlers,
       trackSettings,
       receiver,
+      monitor: new ReceptionMonitor(),
       messagesReceived: 0,
+      undecodedHeard: 0,
       savedChunks: captureSavingEnabled() ? [] : null,
       savedSamples: 0,
     };
@@ -353,8 +368,12 @@ export async function startReceive(
         session.savedChunks.push(event.data);
         session.savedSamples += event.data.length;
       }
-      reportEvents(session, session.receiver.push(event.data));
+      const events = session.receiver.push(event.data);
+      reportSignal(session, session.monitor.pushLevels(session.receiver.takeBandLevels()));
+      reportEvents(session, events);
+      try { session.handlers.onLevel?.(session.monitor.meter()); } catch { /* UI errors must not stop capture. */ }
     };
+    receiver.takeBandLevels();
 
     source.connect(processor);
     processor.connect(silentGain);
@@ -397,6 +416,7 @@ function finishCapture(session: CaptureSession): void {
   closeContext(session.context);
 
   reportEvents(session, session.receiver.close());
+  reportSignal(session, session.monitor.flush());
   if (import.meta.env.DEV && session.savedChunks && session.savedSamples > 0) {
     const samples = new Float32Array(session.savedSamples);
     let offset = 0;
@@ -410,9 +430,11 @@ function finishCapture(session: CaptureSession): void {
   const count = session.messagesReceived;
   notifyStatus(session.handlers, {
     state: "stopped",
-    message: count === 0
-      ? "Stopped listening. No message was detected."
-      : `Stopped listening. ${count} message${count === 1 ? "" : "s"} received.`,
+    message: count > 0
+      ? `Stopped listening. ${count} message${count === 1 ? "" : "s"} received.`
+      : session.undecodedHeard > 0
+        ? "Stopped listening. Sound was heard on this band, but no message could be decoded."
+        : "Stopped listening. No message was detected.",
     sampleRate,
     trackSettings: session.trackSettings,
   });

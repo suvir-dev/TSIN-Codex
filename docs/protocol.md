@@ -71,6 +71,14 @@ So the receiver:
 3. Feeds **two** ggwave decoders exact 1024-sample frames, the second offset by 128 samples. If both decode the same message within half a second, it's shown once. A checksum failure from one decoder is held for half a second in case the other succeeds.
 4. Copies each decoded payload, checks the CRC-16 and UTF-8, and reports the message while listening continues.
 
+### Signal feedback
+
+While listening, the receiver also measures the sound level inside the listening band, once per 1024-sample frame (`src/lib/signal.ts`). Sound outside the band, such as talking while listening on a high band, doesn't count.
+- **Background:** the first half-second of real sound sets the room's background level. The start-up silence a microphone produces is ignored. Afterwards the background follows the room slowly while nothing is arriving.
+- **Hearing:** sound that stays 9 dB or more above the background for 250 ms shows **Picking up a signal…**. The bars on the receiver card follow the in-band level.
+- **Undecoded:** when that sound drops back for 450 ms, the receiver waits 1.5 s for the decoder. If no message arrives, it says it heard something but couldn't decode it. If the decoder rejected it, for example on a checksum failure, it says the message arrived damaged. Sounds shorter than 600 ms, like a clap, aren't reported.
+- **New background:** loud sound lasting over 20 s is too long for a message, so it becomes the new background instead of a report.
+
 ggwave allows four instances at a time. A listening session or simulation uses two and frees them when it ends; sending uses one only while encoding.
 
 ## Failure behavior

@@ -11,9 +11,21 @@ export type ReceiverState =
   | "unsupported"
   | "error";
 
+/** What the receiver can tell about sound in the band before (or instead of) a message. */
+export type ReceiverSignal =
+  /** Sustained sound in the band: possibly a message arriving. */
+  | { kind: "hearing" }
+  /** The sound stopped. */
+  | { kind: "quiet" }
+  /** Sound was heard but no message came out of it. */
+  | { kind: "undecoded"; reason: "damaged" | "unreadable"; durationMs: number };
+
 export interface ReceiverHandlers {
   onMessage(message: ReceivedMessage): void;
   onStatus(state: ReceiverState, detail?: string): void;
+  onSignal?(signal: ReceiverSignal): void;
+  /** In-band loudness above the room's background, from 0 (background) to 1 (strong). */
+  onLevel?(level: number): void;
 }
 
 export interface SimulationConditions {
