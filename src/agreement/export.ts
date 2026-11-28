@@ -3,6 +3,7 @@
  * Owner: dev-1 (D4, after the lead's record/crypto PR). Styles in export.css.
  */
 import QRCode from "qrcode";
+import { downloadAgreementPdf } from "./agreement-pdf";
 import "./export.css";
 import { exportRecord, matchCode, verifySignedAgreement } from "./crypto";
 import { renderAgreement, formatBaht, formatDate } from "./render";
@@ -158,14 +159,7 @@ export function mountRecordExport(container: HTMLElement, agreement: SignedAgree
     });
 
   const onDownload = () => {
-    const file = recordFile(agreement);
-    const blob = new Blob([file.json], { type: "application/json;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = element("a");
-    link.href = url;
-    link.download = file.name;
-    link.click();
-    URL.revokeObjectURL(url);
+    void downloadAgreementPdf(agreement);
   };
   const onCopy = async () => {
     try {
@@ -201,7 +195,7 @@ export function mountRecordChecker(container: HTMLElement): { destroy(): void } 
   textarea.placeholder = tr({ th: "วางข้อความจากบันทึกที่นี่", en: "Paste text from a record here" });
   const fileInput = element("input", "agreement-checker__file") as HTMLInputElement;
   fileInput.type = "file";
-  fileInput.accept = ".json,.txt,application/json,text/plain";
+  fileInput.accept = ".json,.txt,.pdf,application/json,text/plain,application/pdf";
   fileInput.setAttribute("aria-label", tr({ th: "เลือกไฟล์บันทึก", en: "Choose a record file" }));
   const pasteDetails = element("details", "agreement-checker__paste");
   const pasteSummary = element("summary");
