@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { resolve } from "node:path";
 import type { Plugin } from "vite";
+import basicSsl from "@vitejs/plugin-basic-ssl";
 import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
 import { handleExtractTerms } from "./server/extract-terms";
@@ -133,7 +134,12 @@ function extractTermsDev(env: Record<string, string | undefined>): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [captureSaver(), extractTermsDev({ ...process.env, ...loadEnv(mode, process.cwd(), "") })],
+  plugins: [
+    captureSaver(),
+    extractTermsDev({ ...process.env, ...loadEnv(mode, process.cwd(), "") }),
+    // `npm run dev:https`: a self-signed certificate, so phones on the LAN get the secure context the microphone needs.
+    mode === "https" && basicSsl(),
+  ],
   test: {
     include: ["src/**/*.test.ts", "server/**/*.test.ts"],
   },
