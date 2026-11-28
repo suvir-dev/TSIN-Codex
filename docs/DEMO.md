@@ -4,7 +4,7 @@ Use two phones with Chirp open in their browsers. The sound agreement itself is 
 
 ## Before you start
 
-1. Open the current HTTPS deployment URL on both phones. Keep each phone in its normal browser tab while the demo runs.
+1. Open https://tsin-codex.vercel.app (the HTTPS deployment of `main`), or the `npm run dev:https` address from the README, on both phones. Keep each phone in its normal browser tab while the demo runs.
 2. Open **Sound test** on both phones and select the same band. Start with the default audible band.
 3. Turn both media volumes up. Set the phones about 30–50 cm apart, with their speakers and microphones facing each other. Quiet the room if possible.
 4. Return to the agreement screen on both phones. Use the phones' normal language setting; the agreement content is shown in Thai and English.

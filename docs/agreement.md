@@ -169,6 +169,9 @@ The **Simulate agreement on this phone** button runs the same simulator path in 
 These ran in desktop Chrome (headless, phone-sized viewport) with Chrome's fake microphone:
 - **Borrower:** decoded real ggwave audio of a terms message, showed the match code and red flags, signed with hold-to-sign, decoded the lender's signature from audio, and showed Agreed with the right key labels.
 - **Lender:** filled the example, held Send, then received a borrower signature (injected through the dev-server test hook). It signed back automatically, showed Agreed, and re-sent when it heard the borrower's signature again.
+- **After Agreed:** the QR code and the Download and Copy buttons appeared. The agreement was saved under **My agreements** and reopened from there.
+- **Check a record:** a valid record showed "Both signatures valid". With one character changed it failed with a reason.
+- **The live site:** https://tsin-codex.vercel.app passed the Sound test and **Simulate agreement**.
 - **AI endpoint:** one real request in English and one in Thai returned correct terms and dates in about 5.5 s each.
 
 ### On real phones
