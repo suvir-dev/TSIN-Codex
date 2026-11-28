@@ -13,7 +13,7 @@ import type { ChirpPort, ReceiverSignal, SoundSettings } from "../app/contracts"
 import { describeHearing, describeUndecoded } from "../app/feedback";
 import { describeBand, unlockAudio } from "../lib/audio";
 import { exportRecord, keyLabel, loadOrCreateKeyPair, matchCode, newAgreementId } from "./crypto";
-import { keepScreenOn, playSound, speak, stopSpeaking, vibrate } from "./feedback";
+import { celebrate, hapticTap, keepScreenOn, playSound, speak, stopSpeaking, vibrate } from "./feedback";
 import type { FeedbackEvent } from "./feedback";
 import { createHandshake, signedAgreementOf, step } from "./handshake";
 import type { HandshakeState, HandshakeStep, Phase } from "./handshake";
@@ -320,9 +320,9 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     }
   }
 
-  /** Sound and vibration for "agreed". */
+  /** Chime, vibration where the phone has it, and an attempt at the iPhone haptic. */
   function confirmAgreed(): void {
-    feedbackFor("agreed", false);
+    safely(() => celebrate(), undefined);
   }
 
   /* ----- full-screen success panel ----- */
@@ -348,7 +348,10 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
   function showSuccess(agreement: SignedAgreement): void {
     closeSuccess();
     const code = matchCode(agreement.termsBytes);
-    const done = button({ th: "เสร็จ", en: "Done" }, () => closeSuccess(), "success-button primary");
+    const done = button({ th: "เสร็จ", en: "Done" }, () => {
+      safely(() => hapticTap(), undefined);
+      closeSuccess();
+    }, "success-button primary");
     successPanel = h("div", { class: "success-panel", role: "dialog", "aria-modal": "true", "aria-labelledby": "success-title" },
       h("div", { class: "success-content" },
         h("div", { class: "success-tick", "aria-hidden": "true" }, "✓"),
@@ -583,6 +586,8 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
         createHoldButton({
           label: T.sign,
           onPress: () => unlockAudio(),
+          // The iPhone haptic only fires inside a real tap, so play it as the finger lifts.
+          onRelease: () => safely(() => hapticTap(), undefined),
           onConfirm: () => {
             if (handshake) apply(step(handshake, { type: "sign" }));
           },
