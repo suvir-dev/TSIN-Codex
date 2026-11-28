@@ -8,6 +8,7 @@ import { recordFile } from "./export";
 import { formatBaht, formatDate } from "./render";
 import { dayFromUnixSeconds, dueDays, toHex } from "./types";
 import type { SignedAgreement, SignerRole } from "./types";
+import { getLang, tr } from "./lang";
 
 const STORAGE_KEY = "chirp.history.v1";
 
@@ -150,11 +151,8 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string,
 
 function bilingual(th: string, en: string): HTMLElement {
   const wrapper = node("span", "history-bilingual");
-  const thai = node("span", undefined, th);
-  thai.lang = "th";
-  const english = node("span", undefined, en);
-  english.lang = "en";
-  wrapper.append(thai, english);
+  wrapper.lang = getLang();
+  wrapper.textContent = tr({ th, en });
   return wrapper;
 }
 
@@ -185,11 +183,11 @@ export function mountHistory(
   heading.append(bilingual("สัญญาของฉัน", "My agreements"));
   const search = node("input", "agreement-history__search") as HTMLInputElement;
   search.type = "search";
-  search.placeholder = "ค้นหาชื่อ / Search by name";
-  search.setAttribute("aria-label", "ค้นหาชื่อ / Search by name");
+  search.placeholder = tr({ th: "ค้นหาชื่อ", en: "Search by name" });
+  search.setAttribute("aria-label", tr({ th: "ค้นหาชื่อ", en: "Search by name" }));
   const filters = node("div", "agreement-history__filters");
   filters.setAttribute("role", "group");
-  filters.setAttribute("aria-label", "ประเภทสัญญา / Agreement type");
+  filters.setAttribute("aria-label", tr({ th: "ประเภทสัญญา", en: "Agreement type" }));
   let activeFilter: HistoryFilter = "all";
   const filterButtons = new Map<HistoryFilter, HTMLButtonElement>();
   const allFilter = actionButton("ทั้งหมด", "All", "history-button history-filter");
@@ -231,18 +229,22 @@ export function mountHistory(
 
     const visibleCards = filterHistoryCards(cards, search.value, activeFilter);
     if (visibleCards.length === 0) {
-      list.append(node("p", "agreement-history__empty", "ไม่พบสัญญาที่ตรงกัน · No matching agreements."));
+      const empty = node("p", "agreement-history__empty");
+      empty.append(bilingual("ไม่พบสัญญาที่ตรงกัน", "No matching agreements."));
+      list.append(empty);
       return;
     }
 
     for (const { entry, agreement, info } of visibleCards) {
       const card = node("article", "agreement-history__entry");
       const open = actionButton(info.direction.th, info.direction.en, "history-card-open");
-      open.setAttribute("aria-label", `${info.direction.en}: ${info.counterparty}, ${formatBaht(info.amount)}`);
+      open.setAttribute("aria-label", `${tr(info.direction)}: ${info.counterparty}, ${formatBaht(info.amount)}`);
       const names = node("strong", undefined, info.counterparty);
       const amount = node("span", "agreement-history__amount", formatBaht(info.amount));
-      const dueDate = node("span", "agreement-history__due-date", `${formatDate(info.nextDueDay, "th")} · ${formatDate(info.nextDueDay, "en")} · ${formatBaht(info.nextAmount)}`);
-      const payment = node("span", "agreement-history__payment", `งวดที่ ${info.paymentNumber} จาก ${info.paymentCount} · Payment ${info.paymentNumber} of ${info.paymentCount}`);
+      const dueDate = node("span", "agreement-history__due-date", `${formatDate(info.nextDueDay, getLang())} · ${formatBaht(info.nextAmount)}`);
+      const payment = node("span", "agreement-history__payment", getLang() === "th"
+        ? `งวดที่ ${info.paymentNumber} จาก ${info.paymentCount}`
+        : `Payment ${info.paymentNumber} of ${info.paymentCount}`);
       const details = node("span", "agreement-history__card-details");
       details.append(names, amount, bilingual("งวดถัดไป", "Next payment"), dueDate, payment);
       open.append(details);

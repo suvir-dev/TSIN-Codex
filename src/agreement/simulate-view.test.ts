@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exampleTerms, SIMULATED_ROOM, simulateAgreement } from "./simulate";
 import type { SimulationOutcome, SimulationStep } from "./simulate";
 import { mountSimulateView } from "./simulate-view";
+import { setLang } from "./lang";
 
 vi.mock("./simulate", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./simulate")>();
@@ -22,10 +23,30 @@ const missedOutcome: SimulationOutcome = {
 };
 
 beforeEach(() => { vi.mocked(simulateAgreement).mockReset(); });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  setLang("th");
+});
 
 describe("mountSimulateView", () => {
+  it("shows only the chosen language", () => {
+    const terms = { ...exampleTerms(1_798_000_000), lenderName: "Somchai", borrowerName: "Mali" };
+    const container = document.createElement("div");
+    setLang("th");
+    let view = mountSimulateView(container, { terms });
+    expect(container.textContent).toContain("ลองซ้อมโดยไม่ใช้เสียง");
+    expect(container.textContent).not.toContain("Practice run without sound");
+    view.destroy();
+
+    setLang("en");
+    view = mountSimulateView(container, { terms });
+    expect(container.textContent).toContain("Practice run without sound");
+    expect(container.textContent?.replaceAll("฿", "")).not.toMatch(/[\u0E00-\u0E7F]/);
+    view.destroy();
+  });
+
   it("shows the timeline in order and updates each step as simulation events arrive", async () => {
+    setLang("en");
     let releaseSimulation!: () => void;
     vi.mocked(simulateAgreement).mockImplementation(async (_terms, onStep = () => {}) => {
       onStep(successfulSteps[0]);
@@ -62,6 +83,7 @@ describe("mountSimulateView", () => {
   });
 
   it("shows a missed chirp in a noisy room and recovers with Send again", async () => {
+    setLang("en");
     vi.mocked(simulateAgreement)
       .mockImplementationOnce(async (_terms, onStep = () => {}, room) => {
         onStep(missedOutcome.steps[0]);
@@ -94,6 +116,7 @@ describe("mountSimulateView", () => {
   });
 
   it("defaults to example terms and clears the screen when destroyed", () => {
+    setLang("en");
     vi.mocked(simulateAgreement).mockResolvedValue(successfulOutcome);
     const container = document.createElement("div");
     const view = mountSimulateView(container);

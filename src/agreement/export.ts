@@ -11,6 +11,7 @@ import { agreementSummary } from "./summary";
 import { buildTerms, interestFromTerms, toScheduleInput } from "./schedule";
 import { dayFromUnixSeconds, dueDays, isoDateFromDay, totalRepaid } from "./types";
 import type { SignedAgreement } from "./types";
+import { getLang, tr } from "./lang";
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -21,11 +22,8 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className?: stri
 
 function bilingualText(th: string, en: string): HTMLElement {
   const wrapper = element("span", "export-bilingual");
-  const thai = element("span", undefined, th);
-  thai.lang = "th";
-  const english = element("span", undefined, en);
-  english.lang = "en";
-  wrapper.append(thai, english);
+  wrapper.lang = getLang();
+  wrapper.textContent = tr({ th, en });
   return wrapper;
 }
 
@@ -152,7 +150,7 @@ export function mountRecordExport(container: HTMLElement, agreement: SignedAgree
       if (destroyed) return;
       const image = element("img", "agreement-export__image");
       image.src = url;
-      image.alt = "QR code for the signed agreement record";
+      image.alt = tr({ th: "คิวอาร์โค้ดของบันทึกสัญญาที่ลงนามแล้ว", en: "QR code for the signed agreement record" });
       qr.replaceChildren(image);
     })
     .catch(() => {
@@ -196,15 +194,15 @@ export function mountRecordChecker(container: HTMLElement): { destroy(): void } 
   const heading = element("h3");
   heading.append(bilingualText("ตรวจสอบบันทึกสัญญา", "Check an agreement record"));
   const chooseFile = button("เลือกไฟล์", "Choose a file", "export-button export-button--primary agreement-checker__choose");
-  chooseFile.setAttribute("aria-label", "เลือกไฟล์ / Choose a file");
+  chooseFile.setAttribute("aria-label", tr({ th: "เลือกไฟล์", en: "Choose a file" }));
   const textarea = element("textarea", "agreement-checker__input");
   textarea.rows = 5;
-  textarea.setAttribute("aria-label", "วางข้อความจากบันทึก / Paste text from a record");
-  textarea.placeholder = "วางข้อความจากบันทึกที่นี่ / Paste text from a record here";
+  textarea.setAttribute("aria-label", tr({ th: "วางข้อความจากบันทึก", en: "Paste text from a record" }));
+  textarea.placeholder = tr({ th: "วางข้อความจากบันทึกที่นี่", en: "Paste text from a record here" });
   const fileInput = element("input", "agreement-checker__file") as HTMLInputElement;
   fileInput.type = "file";
   fileInput.accept = ".json,.txt,application/json,text/plain";
-  fileInput.setAttribute("aria-label", "เลือกไฟล์บันทึก / Choose a record file");
+  fileInput.setAttribute("aria-label", tr({ th: "เลือกไฟล์บันทึก", en: "Choose a record file" }));
   const pasteDetails = element("details", "agreement-checker__paste");
   const pasteSummary = element("summary");
   pasteSummary.append(bilingualText("หรือวางข้อความแทน", "Or paste the text instead"));
@@ -280,11 +278,10 @@ export function mountRecordChecker(container: HTMLElement): { destroy(): void } 
     const signedTermsSummary = element("summary");
     signedTermsSummary.append(bilingualText("ดูรายละเอียดสัญญา", "View agreement details"));
     const agreementText = renderAgreement(terms, verification.matchCode);
-    const thai = element("pre", undefined, agreementText.th);
-    thai.lang = "th";
-    const english = element("pre", undefined, agreementText.en);
-    english.lang = "en";
-    signedTerms.append(signedTermsSummary, thai, english);
+    const selectedAgreement = element("pre");
+    selectedAgreement.lang = getLang();
+    selectedAgreement.textContent = agreementText[getLang()];
+    signedTerms.append(signedTermsSummary, selectedAgreement);
     card.append(signedTerms);
     result.replaceChildren(card);
   };

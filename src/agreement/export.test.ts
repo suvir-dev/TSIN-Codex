@@ -5,6 +5,7 @@ import { exportRecord, generateKeyPair, signTerms } from "./crypto";
 import { dayFromIsoDate } from "./types";
 import type { SignedAgreement, Terms } from "./types";
 import { findRecordText, mountRecordChecker, mountRecordExport, recordFile } from "./export";
+import { setLang } from "./lang";
 
 const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
@@ -44,6 +45,7 @@ function mount() {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  setLang("th");
   if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
   else Reflect.deleteProperty(navigator, "clipboard");
   if (originalCreateObjectURL) Object.defineProperty(URL, "createObjectURL", originalCreateObjectURL);
@@ -104,7 +106,43 @@ describe("recordFile and findRecordText", () => {
 });
 
 describe("record export and checker", () => {
+  it("shows the selected language in export and check screens", () => {
+    const thaiAgreement = makeAgreement();
+    const { container, clean } = mount();
+    setLang("th");
+    const thaiExport = mountRecordExport(container, thaiAgreement);
+    expect(container.textContent).toContain("บันทึกสัญญาที่ลงนามแล้ว");
+    expect(container.textContent).not.toContain("Signed agreement record");
+    thaiExport.destroy();
+
+    const thaiChecker = mountRecordChecker(container);
+    const thaiDetails = container.querySelector<HTMLDetailsElement>(".agreement-checker__paste")!;
+    thaiDetails.open = true;
+    container.querySelector<HTMLTextAreaElement>("textarea")!.value = exportRecord(thaiAgreement);
+    container.querySelector<HTMLButtonElement>(".agreement-checker__paste button")!.click();
+    expect(container.textContent).toContain("บันทึกแท้และไม่ถูกแก้ไข");
+    expect(container.textContent).not.toContain("Genuine and unchanged");
+    thaiChecker.destroy();
+
+    const englishAgreement = makeAgreement({ borrowerName: "Malee" });
+    setLang("en");
+    const englishExport = mountRecordExport(container, englishAgreement);
+    expect(container.textContent).toContain("Signed agreement record");
+    expect(container.textContent).not.toContain("บันทึกสัญญาที่ลงนามแล้ว");
+    englishExport.destroy();
+    const englishChecker = mountRecordChecker(container);
+    const englishDetails = container.querySelector<HTMLDetailsElement>(".agreement-checker__paste")!;
+    englishDetails.open = true;
+    container.querySelector<HTMLTextAreaElement>("textarea")!.value = exportRecord(englishAgreement);
+    container.querySelector<HTMLButtonElement>(".agreement-checker__paste button")!.click();
+    expect(container.textContent).toContain("Genuine and unchanged");
+    expect(container.textContent?.replaceAll("฿", "")).not.toMatch(/[\u0E00-\u0E7F]/);
+    englishChecker.destroy();
+    clean();
+  });
+
   it("keeps file selection primary and opens paste as the secondary option", async () => {
+    setLang("en");
     const { container, clean } = mount();
     const checker = mountRecordChecker(container);
     const fileInput = container.querySelector<HTMLInputElement>("input[type=file]")!;
@@ -119,6 +157,7 @@ describe("record export and checker", () => {
   });
 
   it("renders a QR code and supports copy and JSON download", async () => {
+    setLang("en");
     const { container, clean } = mount();
     const createObjectURL = vi.fn(() => "blob:test-record");
     const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
@@ -144,6 +183,7 @@ describe("record export and checker", () => {
   });
 
   it("shows a verified agreement and bilingual reason when its signature is tampered", () => {
+    setLang("en");
     const agreement = makeAgreement();
     const { container, clean } = mount();
     const checker = mountRecordChecker(container);
@@ -169,6 +209,7 @@ describe("record export and checker", () => {
   });
 
   it("reads an opened record file and reports malformed input", async () => {
+    setLang("en");
     const { container, clean } = mount();
     const checker = mountRecordChecker(container);
     const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;

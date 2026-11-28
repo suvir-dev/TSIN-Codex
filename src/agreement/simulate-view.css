@@ -10,17 +10,16 @@
 }
 
 .practice-bilingual {
-  display: grid;
-  gap: 0.15rem;
+  display: inline;
 }
 
-.practice-bilingual [lang="th"] {
+.practice-bilingual[lang="th"] {
   font-weight: 600;
 }
 
-.practice-bilingual [lang="en"] {
-  color: var(--muted);
-  font-size: 0.92em;
+.practice-bilingual[lang="en"] {
+  color: var(--text);
+  font-size: inherit;
 }
 
 .practice-run__intro,
@@ -34,7 +33,7 @@
 .practice-run__summary {
   padding: 0.9rem;
   border: 1px solid var(--line);
-  border-radius: 0.8rem;
+  border-radius: var(--radius);
   background: var(--panel);
   white-space: pre-line;
 }
@@ -43,7 +42,7 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  min-height: 3rem;
+  min-height: 52px;
   cursor: pointer;
 }
 
@@ -108,7 +107,7 @@
 .practice-run__stage[data-state="complete"] .practice-run__number {
   border-color: var(--accent);
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 .practice-run__stage[data-state="failed"] .practice-run__number {
@@ -126,7 +125,7 @@
   gap: 0.75rem;
   padding: 0.9rem;
   border: 1px solid var(--danger);
-  border-radius: 0.8rem;
+  border-radius: var(--radius);
   background: var(--panel);
 }
 
@@ -135,10 +134,10 @@
 }
 
 .practice-button {
-  min-height: 3rem;
+  min-height: 52px;
   padding: 0.6rem 1rem;
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  border-radius: var(--radius);
   background: var(--panel);
   color: var(--text);
   font: inherit;
@@ -148,7 +147,7 @@
 .practice-button--primary {
   border-color: var(--accent);
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font-weight: 700;
 }
 

@@ -18,19 +18,16 @@
 
 .terms-form__bi,
 .terms-form__field .terms-form__label .terms-form__bi {
-  display: flex;
-  flex-direction: column;
-  gap: 0.12rem;
+  display: inline-block;
 }
 
-.terms-form__bi [lang="th"] {
+.terms-form__bi[lang="th"] {
   color: var(--text);
   font-weight: 650;
 }
 
-.terms-form__bi [lang="en"] {
-  color: var(--muted);
-  font-size: 0.86em;
+.terms-form__bi[lang="en"] {
+  color: var(--text);
   font-weight: 500;
 }
 
@@ -66,7 +63,7 @@
 .terms-form__select {
   box-sizing: border-box;
   width: 100%;
-  min-height: 48px;
+  min-height: 52px;
   padding: 0.65rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: 0.55rem;
@@ -117,6 +114,24 @@
   border: 1px solid var(--line);
 }
 
+.terms-form__more-options {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 0.4rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-raised);
+}
+
+.terms-form__more-options > summary {
+  min-height: 52px;
+  align-content: center;
+  color: var(--cyan);
+  font-weight: 650;
+  cursor: pointer;
+}
+
 .terms-form__frequency legend {
   padding-inline: 0.35rem;
 }
@@ -129,7 +144,7 @@
 
 .terms-form__chip {
   min-width: 0;
-  min-height: 50px;
+  min-height: 52px;
   padding: 0.45rem;
   border: 1px solid var(--line);
   border-radius: 0.65rem;
@@ -151,6 +166,7 @@
 
 .terms-form__summary {
   display: grid;
+  grid-column: 1 / -1;
   gap: 0.55rem;
   padding: 1rem;
   border: 2px solid var(--accent);
@@ -189,7 +205,7 @@
   border: 1px solid var(--accent);
   border-radius: 0.7rem;
   background: var(--accent);
-  color: #101510;
+  color: var(--on-accent);
   font: inherit;
   font-size: 1rem;
   font-weight: 700;
