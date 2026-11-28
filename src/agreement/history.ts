@@ -6,7 +6,7 @@ import "./history.css";
 import { exportRecord, verifySignedAgreement } from "./crypto";
 import { recordFile } from "./export";
 import { formatBaht, formatDate } from "./render";
-import { dayFromUnixSeconds, toHex } from "./types";
+import { dayFromUnixSeconds, dueDays, toHex } from "./types";
 import type { SignedAgreement, SignerRole } from "./types";
 
 const STORAGE_KEY = "chirp.history.v1";
@@ -20,6 +20,52 @@ export interface HistoryEntry {
   savedAt: number;
   /** The CHIRP1 record. */
   record: string;
+}
+
+export type HistoryFilter = "all" | SignerRole;
+
+export interface HistoryCardInfo {
+  direction: { th: string; en: string };
+  counterparty: string;
+  amount: number;
+  nextAmount: number;
+  nextDueDay: number;
+  paymentNumber: number;
+  paymentCount: number;
+}
+
+export interface HistoryCardModel {
+  entry: HistoryEntry;
+  agreement: SignedAgreement;
+  info: HistoryCardInfo;
+}
+
+/** Schedule card details using the first unpaid-by-date instalment on or after today. */
+export function historyCardInfo(terms: SignedAgreement["terms"], role: SignerRole, today: number): HistoryCardInfo {
+  const schedule = dueDays(terms);
+  const nextIndex = schedule.findIndex((day) => day >= today);
+  const index = nextIndex === -1 ? schedule.length - 1 : nextIndex;
+  return {
+    direction: role === "lender"
+      ? { th: "ให้ยืม", en: "You lent" }
+      : { th: "ยืม", en: "You borrowed" },
+    counterparty: role === "lender" ? terms.borrowerName : terms.lenderName,
+    amount: terms.amount,
+    nextAmount: terms.perInstalment,
+    nextDueDay: schedule[index],
+    paymentNumber: index + 1,
+    paymentCount: schedule.length,
+  };
+}
+
+/** Filters card models by either person's name and the phone's role. */
+export function filterHistoryCards(cards: HistoryCardModel[], query: string, filter: HistoryFilter): HistoryCardModel[] {
+  const needle = query.trim().toLocaleLowerCase();
+  return cards.filter(({ entry, agreement, info }) => {
+    const matchesRole = filter === "all" || entry.role === filter;
+    const names = `${agreement.terms.lenderName} ${agreement.terms.borrowerName} ${info.counterparty}`.toLocaleLowerCase();
+    return matchesRole && (!needle || names.includes(needle));
+  });
 }
 
 function storageOrDefault(storage?: Storage): Storage | undefined {
@@ -137,38 +183,70 @@ export function mountHistory(
   const root = node("section", "agreement-history");
   const heading = node("h2");
   heading.append(bilingual("สัญญาของฉัน", "My agreements"));
+  const search = node("input", "agreement-history__search") as HTMLInputElement;
+  search.type = "search";
+  search.placeholder = "ค้นหาชื่อ / Search by name";
+  search.setAttribute("aria-label", "ค้นหาชื่อ / Search by name");
+  const filters = node("div", "agreement-history__filters");
+  filters.setAttribute("role", "group");
+  filters.setAttribute("aria-label", "ประเภทสัญญา / Agreement type");
+  let activeFilter: HistoryFilter = "all";
+  const filterButtons = new Map<HistoryFilter, HTMLButtonElement>();
+  const allFilter = actionButton("ทั้งหมด", "All", "history-button history-filter");
+  const lentFilter = actionButton("ให้ยืม", "You lent", "history-button history-filter");
+  const borrowedFilter = actionButton("ยืม", "You borrowed", "history-button history-filter");
+  for (const [filter, button] of [["all", allFilter], ["lender", lentFilter], ["borrower", borrowedFilter]] as const) {
+    button.setAttribute("aria-pressed", String(filter === activeFilter));
+    button.addEventListener("click", () => {
+      activeFilter = filter;
+      for (const [key, item] of filterButtons) item.setAttribute("aria-pressed", String(key === activeFilter));
+      refresh();
+    });
+    filterButtons.set(filter, button);
+    filters.append(button);
+  }
   const list = node("div", "agreement-history__list");
   const status = node("p", "agreement-history__status");
   status.setAttribute("role", "status");
-  root.append(heading, status, list);
+  root.append(heading, search, filters, status, list);
   container.replaceChildren(root);
   let destroyed = false;
 
   const refresh = () => {
     if (destroyed) return;
     list.replaceChildren();
-    const entries = listAgreements();
-    if (entries.length === 0) {
+    status.replaceChildren();
+    const today = dayFromUnixSeconds(Math.floor(Date.now() / 1_000));
+    const cards: HistoryCardModel[] = listAgreements().flatMap((entry) => {
+      const verified = verifySignedAgreement(entry.record);
+      if (!verified.ok) return [];
+      return [{ entry, agreement: verified.agreement, info: historyCardInfo(verified.agreement.terms, entry.role, today) }];
+    });
+    if (cards.length === 0) {
       const empty = node("p", "agreement-history__empty");
-      empty.append(bilingual("ยังไม่มีบันทึกสัญญาในโทรศัพท์นี้", "No saved agreements on this phone yet."));
+      empty.append(bilingual("ยังไม่มีสัญญา เริ่มทำข้อตกลงใหม่เพื่อบันทึกไว้ในโทรศัพท์นี้", "No agreements yet. Start a new agreement to save it on this phone."));
       list.append(empty);
       return;
     }
 
-    for (const entry of entries) {
-      const verified = verifySignedAgreement(entry.record);
-      if (!verified.ok) continue;
-      const agreement = verified.agreement;
+    const visibleCards = filterHistoryCards(cards, search.value, activeFilter);
+    if (visibleCards.length === 0) {
+      list.append(node("p", "agreement-history__empty", "ไม่พบสัญญาที่ตรงกัน · No matching agreements."));
+      return;
+    }
+
+    for (const { entry, agreement, info } of visibleCards) {
       const card = node("article", "agreement-history__entry");
-      const names = node("h3", undefined, `${agreement.terms.lenderName} → ${agreement.terms.borrowerName}`);
-      const details = node("p", "agreement-history__details");
-      const date = formatDate(dayFromUnixSeconds(agreement.terms.createdAt), "en");
-      details.append(
-        document.createTextNode(`${formatBaht(agreement.terms.amount)} · ${date} · `),
-        bilingual(entry.role === "lender" ? "ผู้ให้กู้" : "ผู้กู้", entry.role === "lender" ? "Lender" : "Borrower"),
-      );
+      const open = actionButton(info.direction.th, info.direction.en, "history-card-open");
+      open.setAttribute("aria-label", `${info.direction.en}: ${info.counterparty}, ${formatBaht(info.amount)}`);
+      const names = node("strong", undefined, info.counterparty);
+      const amount = node("span", "agreement-history__amount", formatBaht(info.amount));
+      const dueDate = node("span", "agreement-history__due-date", `${formatDate(info.nextDueDay, "th")} · ${formatDate(info.nextDueDay, "en")} · ${formatBaht(info.nextAmount)}`);
+      const payment = node("span", "agreement-history__payment", `งวดที่ ${info.paymentNumber} จาก ${info.paymentCount} · Payment ${info.paymentNumber} of ${info.paymentCount}`);
+      const details = node("span", "agreement-history__card-details");
+      details.append(names, amount, bilingual("งวดถัดไป", "Next payment"), dueDate, payment);
+      open.append(details);
       const actions = node("div", "agreement-history__actions");
-      const open = actionButton("เปิด", "Open", "history-button history-button--primary");
       const exportButton = actionButton("ส่งออก", "Export");
       const remove = actionButton("ลบ", "Delete", "history-button history-button--danger");
       const onOpen = () => options.onOpen(agreement, entry);
@@ -181,25 +259,28 @@ export function mountHistory(
         }
       };
       const onDelete = () => {
-        let confirmed = false;
-        try {
-          confirmed = window.confirm("ลบบันทึกนี้ออกจากโทรศัพท์นี้?\nDelete this record from this phone?");
-        } catch {
-          confirmed = false;
-        }
-        if (confirmed) {
+        const confirmation = node("div", "agreement-history__confirm");
+        confirmation.setAttribute("role", "group");
+        confirmation.append(bilingual("ลบบันทึกนี้ออกจากโทรศัพท์นี้?", "Delete this record from this phone?"));
+        const yes = actionButton("ลบสัญญา", "Delete agreement", "history-button history-button--danger");
+        const no = actionButton("เก็บไว้", "Keep it");
+        yes.addEventListener("click", () => {
           deleteAgreement(entry.id);
           refresh();
-        }
+        });
+        no.addEventListener("click", () => confirmation.remove());
+        confirmation.append(yes, no);
+        status.replaceChildren(confirmation);
       };
       open.addEventListener("click", onOpen);
       exportButton.addEventListener("click", onExport);
       remove.addEventListener("click", onDelete);
       actions.append(open, exportButton, remove);
-      card.append(names, details, actions);
+      card.append(open, actions);
       list.append(card);
     }
   };
+  search.addEventListener("input", refresh);
   refresh();
 
   return {
