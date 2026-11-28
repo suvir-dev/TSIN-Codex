@@ -16,6 +16,7 @@ import { exportRecord, keyLabel, loadOrCreateKeyPair, matchCode, newAgreementId 
 import { celebrate, hapticTap, keepScreenOn, playSound, speak, stopSpeaking, vibrate } from "./feedback";
 import type { FeedbackEvent } from "./feedback";
 import { createHandshake, signedAgreementOf, step } from "./handshake";
+import { getLang, hasChosenLang, setLang, tr } from "./lang";
 import type { HandshakeState, HandshakeStep, Phase } from "./handshake";
 import { mountRecordChecker, mountRecordExport, recordFile } from "./export";
 import { agreementSummary } from "./summary";
@@ -65,9 +66,31 @@ function h(tag: string, attrs: Record<string, string | boolean> = {}, ...childre
   return element;
 }
 
-/** Thai line above English line. */
+/** Text in the chosen language only (see lang.ts). */
 function bi(text: Bilingual, tag = "span", attrs: Record<string, string> = {}): HTMLElement {
-  return h(tag, { class: `bi ${attrs.class ?? ""}`.trim(), ...omit(attrs, "class") }, h("span", { lang: "th" }, text.th), h("span", { lang: "en" }, text.en));
+  return h(tag, { class: `bi ${attrs.class ?? ""}`.trim(), ...omit(attrs, "class") }, tr(text));
+}
+
+/** Steps shown at the top of the lender's and borrower's screens. */
+const STEPS: Record<SignerRole, Bilingual[]> = {
+  lender: [
+    { th: "กรอกข้อมูล", en: "Fill in" },
+    { th: "ส่งด้วยเสียง", en: "Send" },
+    { th: "รอผู้กู้ลงนาม", en: "Borrower signs" },
+    { th: "เสร็จ", en: "Done" },
+  ],
+  borrower: [
+    { th: "ฟัง", en: "Listen" },
+    { th: "ตรวจสอบ", en: "Check" },
+    { th: "ลงนาม", en: "Sign" },
+    { th: "เสร็จ", en: "Done" },
+  ],
+};
+
+function stepIndex(role: SignerRole, phase: Phase): number {
+  if (phase === "agreed") return 3;
+  if (role === "lender") return phase === "draft" ? 0 : 1 + (phase === "terms-sent" ? 1 : 0);
+  return { "waiting-for-terms": 0, review: 1, "waiting-for-lender": 2 }[phase as "review"] ?? 0;
 }
 
 function omit(attrs: Record<string, string>, key: string): Record<string, string> {
@@ -446,17 +469,47 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
   /* ----- rendering ----- */
 
   function renderHeader(): void {
-    const label = keyLabel(keys.publicKey);
-    header.replaceChildren(
-      view === "home"
-        ? h("p", { class: "agreement-kicker" }, bi({ th: "สัญญากู้ยืมที่ชัดเจน ผ่านเสียง", en: "Clear loan agreements, agreed by sound" }))
-        : button(T.back, () => go("home"), "link-button back-button"),
-      h("p", { class: "this-phone", title: "The first 4 bytes of this phone's signing key" },
-        bi({ th: "โทรศัพท์เครื่องนี้", en: "This phone" }), h("code", {}, label)),
-    );
+    if (view !== "home") {
+      header.replaceChildren(button(T.back, () => go("home"), "link-button back-button"));
+      return;
+    }
+    const lang = getLang();
+    const choice = (code: Lang, label: string) => {
+      const option = h("button", { type: "button", class: "lang-option", "aria-pressed": String(lang === code), lang: code }, label);
+      option.addEventListener("click", () => {
+        setLang(code);
+        render();
+      });
+      return option;
+    };
+    header.replaceChildren(h("div", { class: "lang-switch", role: "group", "aria-label": lang === "th" ? "ภาษา" : "Language" },
+      choice("th", "ไทย"), choice("en", "English")));
+  }
+
+  /** First launch: choose Thai or English. */
+  function renderLanguageChoice(): void {
+    header.replaceChildren();
+    const option = (code: Lang, label: string, hint: string) => {
+      const choose = h("button", { type: "button", class: "lang-choice", lang: code }, h("span", { class: "lang-choice-label" }, label), h("span", { class: "lang-choice-hint" }, hint));
+      choose.addEventListener("click", () => {
+        unlockAudio();
+        setLang(code);
+        render();
+      });
+      return choose;
+    };
+    screen.replaceChildren(h("section", { class: "lang-screen" },
+      h("div", { class: "brand-hero", "aria-hidden": "true" }, "🤝"),
+      h("h1", { class: "lang-title" }, "เลือกภาษา · Choose a language"),
+      option("th", "ภาษาไทย", "ใช้ภาษาไทย"),
+      option("en", "English", "Use English")));
   }
 
   function render(): void {
+    if (!hasChosenLang()) {
+      renderLanguageChoice();
+      return;
+    }
     renderHeader();
     progressBar = null;
     screen.replaceChildren();
@@ -476,20 +529,47 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
   }
 
   function renderHome(): void {
+    const card = (kind: "lend" | "receive", icon: string, title: Bilingual, hint: Bilingual, target: View) => {
+      const element = h("button", { type: "button", class: `home-card ${kind}` },
+        h("span", { class: "home-card-icon", "aria-hidden": "true" }, icon),
+        h("span", { class: "home-card-text" }, bi(title, "span", { class: "home-card-title" }), bi(hint, "span", { class: "home-card-hint" })),
+        h("span", { class: "home-card-arrow", "aria-hidden": "true" }, "›"));
+      element.addEventListener("click", () => {
+        unlockAudio();
+        go(target);
+      });
+      return element;
+    };
+    const row = (icon: string, title: Bilingual, target: View) => {
+      const element = h("button", { type: "button", class: "home-row" },
+        h("span", { class: "home-row-icon", "aria-hidden": "true" }, icon), bi(title), h("span", { class: "home-card-arrow", "aria-hidden": "true" }, "›"));
+      element.addEventListener("click", () => go(target));
+      return element;
+    };
+    const how = [
+      { th: "ผู้ให้กู้กรอกเงื่อนไข", en: "The lender fills in the loan" },
+      { th: "โทรศัพท์ส่งให้กันด้วยเสียง", en: "The phones pass it on by sound" },
+      { th: "ทั้งสองฝ่ายลงนาม เก็บสัญญาไว้คนละฉบับ", en: "Both sign, and both keep a copy" },
+    ];
     screen.append(
-      h("h1", { class: "agreement-title" }, bi({ th: "ตกลงเงินกู้ให้ชัดเจน", en: "Make a loan clear and tamper-proof" })),
-      h("p", { class: "agreement-lede" }, bi({
-        th: "ผู้ให้กู้กรอกเงื่อนไข โทรศัพท์ส่งให้ผู้กู้ด้วยเสียง ทั้งสองฝ่ายลงนาม และเก็บบันทึกที่แก้ไขไม่ได้",
-        en: "The lender fills in the terms, the phone chirps them to the borrower, both sign, and both keep a record nobody can change.",
-      })),
+      h("div", { class: "home-hero" },
+        h("h1", { class: "home-title" }, bi({ th: "สัญญากู้ยืมเงิน ง่าย ชัดเจน", en: "Simple, clear loan agreements" }))),
       h("div", { class: "home-actions" },
-        button(T.lend, () => go("lend"), "big-button lend"),
-        button(T.receive, () => go("receive"), "big-button receive")),
-      h("div", { class: "home-links" },
-        button(T.history, () => go("history"), "link-button"),
-        button(T.check, () => go("check"), "link-button"),
-        button(T.simulate, () => go("simulate"), "link-button")),
+        card("lend", "💸", T.lend, { th: "กรอกเงื่อนไข แล้วส่งให้ผู้กู้", en: "Fill in the loan and send it" }, "lend"),
+        card("receive", "📲", T.receive, { th: "ฟังเงื่อนไข ตรวจสอบ แล้วลงนาม", en: "Listen, check and sign" }, "receive")),
+      h("ol", { class: "home-how" }, ...how.map((step) => bi(step, "li"))),
+      h("div", { class: "home-rows" },
+        row("📒", T.history, "history"),
+        row("✅", T.check, "check"),
+        row("🎧", T.simulate, "simulate")),
+      h("p", { class: "this-phone", title: "The first 4 bytes of this phone's signing key" },
+        bi({ th: "รหัสโทรศัพท์เครื่องนี้", en: "This phone" }), " ", h("code", {}, keyLabel(keys.publicKey))),
     );
+  }
+
+  function stepBar(role: SignerRole): HTMLElement {
+    return h("ol", { class: "step-bar", "data-slot": "steps", "aria-label": tr({ th: "ขั้นตอน", en: "Steps" }) },
+      ...STEPS[role].map((label, i) => h("li", { "data-step": String(i) }, h("span", { class: "step-dot", "aria-hidden": "true" }, String(i + 1)), bi(label))));
   }
 
   /** Shared parts of an active handshake screen. */
@@ -497,6 +577,7 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     progressBar = h("div", { class: "airtime", hidden: true, role: "progressbar", "aria-label": "Sending" },
       h("span", { class: "airtime-fill" }), h("span", { class: "airtime-seconds" }));
     return h("div", { class: "handshake-status" },
+      h("div", { class: "listen-wave", hidden: true, "aria-hidden": "true" }, ...Array.from({ length: 9 }, () => h("span"))),
       h("p", { class: "status-line", "data-slot": "status", "aria-live": "polite" }),
       progressBar,
       h("p", { class: "signal-line", "data-slot": "signal", "aria-live": "polite" }),
@@ -517,7 +598,6 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     });
     sendHold.setDisabled(true);
     const draftSection = h("section", { class: "step-card", "data-slot": "draft" },
-      h("h2", {}, bi({ th: "1 · รายละเอียดเงินกู้", en: "1 · Describe the loan" })),
       aiSlot,
       button({ th: "ใช้ตัวอย่าง", en: "Try an example" }, () => form?.fill(exampleSchedule()), "button small example-button"),
       formSlot,
@@ -530,9 +610,10 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     );
     screen.append(
       h("h1", { class: "agreement-title" }, bi(T.lend)),
+      stepBar("lender"),
       draftSection,
       h("section", { class: "step-card", "data-slot": "sent", hidden: true },
-        h("h2", {}, bi({ th: "2 · ให้ผู้กู้ตรวจสอบและลงนาม", en: "2 · The borrower checks and signs" })),
+        h("h2", {}, bi({ th: "ให้ผู้กู้ตรวจสอบและลงนาม", en: "Now the borrower checks and signs" })),
         matchCodeBlock({ th: "ถามผู้กู้ว่าโทรศัพท์แสดงรหัสเดียวกันหรือไม่", en: "Ask the borrower: does their phone show the same code?" }),
         statusArea()),
       agreedBlock(),
@@ -569,6 +650,7 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     begin("borrower");
     screen.append(
       h("h1", { class: "agreement-title" }, bi(T.receive)),
+      stepBar("borrower"),
       h("section", { class: "step-card", "data-slot": "listen-intro" },
         h("h2", {}, bi({ th: "ฟังโทรศัพท์ของผู้ให้กู้", en: "Listen for the lender's phone" })),
         h("p", {}, bi({
@@ -607,8 +689,8 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
 
   /** Thai / English tabs over the rendered agreement, with read-aloud. */
   function agreementText(slot: string): HTMLElement {
-    let lang: Lang = "th";
-    const pre = h("pre", { class: "agreement-text", "data-slot": slot, lang: "th", tabindex: "0" });
+    let lang: Lang = getLang();
+    const pre = h("pre", { class: "agreement-text", "data-slot": slot, lang, tabindex: "0" });
     const tabs = h("div", { class: "lang-tabs", role: "group", "aria-label": "Language" });
     const speakStatus = h("p", { class: "speak-status", "aria-live": "polite" });
     const select = (next: Lang) => {
@@ -619,7 +701,7 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
       fillAgreementText();
     };
     for (const [code, label] of [["th", "ไทย"], ["en", "English"]] as const) {
-      const tab = h("button", { type: "button", class: "lang-tab", "data-lang": code, "aria-pressed": String(code === "th") }, label);
+      const tab = h("button", { type: "button", class: "lang-tab", "data-lang": code, "aria-pressed": String(code === lang) }, label);
       tab.addEventListener("click", () => select(code));
       tabs.append(tab);
     }
@@ -741,6 +823,16 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     }
     show("agreed", phase === "agreed");
     show("mismatch", phase === "mismatch");
+    const current = stepIndex(state.role, phase);
+    for (const item of screen.querySelectorAll<HTMLElement>('[data-slot="steps"] li')) {
+      const index = Number(item.dataset.step);
+      item.classList.toggle("done", index < current);
+      item.classList.toggle("current", index === current);
+      if (index === current) item.setAttribute("aria-current", "step");
+      else item.removeAttribute("aria-current");
+    }
+    screen.querySelector('[data-slot="steps"]')?.toggleAttribute("hidden", phase === "mismatch");
+    for (const wave of screen.querySelectorAll<HTMLElement>(".listen-wave")) wave.hidden = !(listening && !sending);
 
     for (const code of screen.querySelectorAll<HTMLElement>('[data-slot="match-code"]')) code.textContent = state.matchCode ?? "--- ---";
     const reason = screen.querySelector<HTMLElement>('[data-slot="mismatch-reason"]');
