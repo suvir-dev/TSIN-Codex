@@ -4,6 +4,8 @@ Use two phones with Chirp open in their browsers. The sound agreement itself is 
 
 ## Before you start
 
+**Before the demo: silent mode off, volume up, iOS 18+, Settings → Sounds & Haptics → System Haptics on.** (On Android, media volume up.)
+
 1. Open https://tsin-codex.vercel.app (the HTTPS deployment of `main`), or the `npm run dev:https` address from the README, on both phones. Keep each phone in its normal browser tab while the demo runs.
 2. Open **Sound test** on both phones and select the same band. Start with the default audible band.
 3. Turn both media volumes up. Set the phones about 30–50 cm apart, with their speakers and microphones facing each other. Quiet the room if possible.
@@ -11,13 +13,13 @@ Use two phones with Chirp open in their browsers. The sound agreement itself is 
 
 ## Agree on a loan
 
-1. On the lender's phone, tap **Lend money**. Enter the lender and borrower names, amount, instalment count, instalment amount, interval, first due date and late fee. For the pitch, use **Try an example** if you want to move quickly.
+1. On the lender's phone, tap **Lend money**. Enter the names, the amount, the interest rate (per month or per year), how long to repay, and how often to pay (tap a chip). The summary card shows the payments, the total, the interest in baht and the real yearly cost. For the pitch, use **Try an example** if you want to move quickly.
 2. To demonstrate AI entry, describe the loan in Thai or English in the lender's describe-the-deal panel, by typing or recording. Review and correct every filled field before sending. This step needs the deployed app's AI endpoint and a configured API key.
 3. On the borrower's phone, tap **Receive an agreement**, then **Start listening** and allow microphone access when the browser asks.
 4. On the lender's phone, hold **Send to borrower** until it completes. Keep the phones still while the terms chirp across.
 5. The borrower checks every term, any warning, and the six-digit match code. Compare the code on both screens. If the codes differ or either person disagrees with a term, do not sign; go back and start again with corrected terms.
 6. If everything is understood and accepted, the borrower holds **Sign** until it completes. The lender checks the borrower's signature and chirps its own signature back. Keep the phones close and wait for both screens to show **Agreed**.
-7. Point out that both phones now have the two signatures and can verify the same agreement. The agreement is also saved under **My agreements** on each phone.
+7. Each phone plays a chime and shows a full-screen green **ตกลงกันแล้ว / Agreed** panel once it has finished chirping. Point out that both phones now have the two signatures and can verify the same agreement. The agreement is also saved under **My agreements** on each phone.
 
 ## Export and check the signed record
 

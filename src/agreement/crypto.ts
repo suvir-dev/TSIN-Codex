@@ -201,13 +201,13 @@ export function verifySignedAgreement(record: string | SignedAgreement): VerifyR
     const parsed = typeof record === "string" ? importRecord(record) : record;
     // The signed bytes are the source of truth, never a separately supplied `terms` object.
     agreement = { ...parsed, terms: decodeTerms(parsed.termsBytes) };
-  } catch (error) {
-    const detail = error instanceof AgreementError ? error.message : "It couldn't be read.";
+  } catch {
+    // Plain words on screen: the technical reason isn't useful to the person checking.
     return {
       ok: false,
       code: "malformed",
-      en: `This isn't a valid Chirp record. ${detail}`,
-      th: "ข้อมูลนี้ไม่ใช่บันทึกสัญญา Chirp ที่ถูกต้อง",
+      en: "This isn't a complete, unchanged Chirp record. It may have been edited or cut short.",
+      th: "ข้อมูลนี้ไม่ใช่บันทึกสัญญา Chirp ที่ครบถ้วนและไม่ถูกแก้ไข อาจถูกแก้ไขหรือขาดหายไปบางส่วน",
     };
   }
   if (sameBytes(agreement.borrowerKey, agreement.lenderKey)) {
