@@ -68,7 +68,8 @@ describe("renderAgreement", () => {
         "2. 4 Jan 2027 — ฿1,800",
         "3. 3 Feb 2027 — ฿1,800",
         "Total repaid: ฿5,400",
-        "Yearly interest rate: 0.0%",
+        "Total interest: ฿0",
+        "Real yearly cost: about 0.0% a year",
         "Late fee: None",
         "Match code: 482 913",
       ].join("\n"),
@@ -84,7 +85,8 @@ describe("renderAgreement", () => {
         "2. 4 ม.ค. 2570 — ฿1,800",
         "3. 3 ก.พ. 2570 — ฿1,800",
         "ยอดชำระรวม: ฿5,400",
-        "อัตราดอกเบี้ยต่อปี: 0.0%",
+        "ดอกเบี้ยรวม: ฿0",
+        "ต้นทุนต่อปีจริง: ประมาณ 0.0% ต่อปี",
         "ค่าปรับล่าช้า: ไม่มี",
         "รหัสตรวจสอบ: 482 913",
       ].join("\n"),
@@ -115,6 +117,15 @@ describe("renderAgreement", () => {
     expect(rendered.th).toContain("ผู้กู้: มะลิ");
     expect(rendered.en).toContain("Late fee: ฿250 per late instalment");
     expect(rendered.th).toContain("ค่าปรับล่าช้า: ฿250 ต่องวดที่ชำระล่าช้า");
+  });
+
+  it("shows interest from signed totals and the annual cost calculated from the repayment schedule", () => {
+    const terms = makeTerms({ amount: 5_000, instalments: 5, perInstalment: 1_100, daysBetween: 30 });
+    const rendered = renderAgreement(terms, "482 913");
+    expect(rendered.en).toContain("Total interest: ฿500");
+    expect(rendered.en).toMatch(/Real yearly cost: about [0-9.]+% a year/);
+    expect(rendered.th).toContain("ดอกเบี้ยรวม: ฿500");
+    expect(rendered.th).toMatch(/ต้นทุนต่อปีจริง: ประมาณ [0-9.]+% ต่อปี/);
   });
 
   it("rejects malformed terms and match codes", () => {

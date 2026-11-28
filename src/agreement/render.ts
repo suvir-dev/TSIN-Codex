@@ -5,7 +5,8 @@
  * Output must be byte-identical on every device: no Intl or toLocaleString,
  * fixed month-name tables, Thai dates in the Buddhist year (+543), baht as "฿5,000".
  */
-import { formatRate, yearlyInterestRate } from "./red-flags";
+import { formatRate } from "./red-flags";
+import { interestFromTerms } from "./schedule";
 import { dayFromUnixSeconds, dueDays, LIMITS, normaliseName, toHex, totalRepaid, utf8Length } from "./types";
 import type { Lang, RenderedAgreement, Terms } from "./types";
 
@@ -51,7 +52,7 @@ function assertTerms(terms: Terms): void {
 }
 
 /**
- * Names, amount, every due date, total repaid, yearly interest rate, late fee,
+ * Names, amount, every due date, total repaid, total interest, real yearly cost, late fee,
  * agreement ID (hex), created date, and match code, in both languages.
  */
 export function renderAgreement(terms: Terms, matchCode: string): RenderedAgreement {
@@ -65,7 +66,9 @@ export function renderAgreement(terms: Terms, matchCode: string): RenderedAgreem
   const total = formatBaht(totalRepaid(terms));
   const amount = formatBaht(terms.amount);
   const instalment = formatBaht(terms.perInstalment);
-  const rate = formatRate(yearlyInterestRate(terms));
+  const interest = interestFromTerms(terms);
+  const interestAmount = formatBaht(interest.totalInterest);
+  const rate = formatRate(interest.realYearlyRate);
   const lateFee = terms.lateFee === 0 ? null : formatBaht(terms.lateFee);
   const schedule = dueDays(terms);
 
@@ -87,7 +90,8 @@ export function renderAgreement(terms: Terms, matchCode: string): RenderedAgreem
       "Repayment schedule:",
       scheduleEn,
       `Total repaid: ${total}`,
-      `Yearly interest rate: ${rate}`,
+      `Total interest: ${interestAmount}`,
+      `Real yearly cost: about ${rate} a year`,
       `Late fee: ${lateFee === null ? "None" : `${lateFee} per late instalment`}`,
       `Match code: ${matchCode}`,
     ].join("\n"),
@@ -101,7 +105,8 @@ export function renderAgreement(terms: Terms, matchCode: string): RenderedAgreem
       "กำหนดชำระ:",
       scheduleTh,
       `ยอดชำระรวม: ${total}`,
-      `อัตราดอกเบี้ยต่อปี: ${rate}`,
+      `ดอกเบี้ยรวม: ${interestAmount}`,
+      `ต้นทุนต่อปีจริง: ประมาณ ${rate} ต่อปี`,
       `ค่าปรับล่าช้า: ${lateFee === null ? "ไม่มี" : `${lateFee} ต่องวดที่ชำระล่าช้า`}`,
       `รหัสตรวจสอบ: ${matchCode}`,
     ].join("\n"),

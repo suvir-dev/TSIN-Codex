@@ -1,30 +1,23 @@
-/**
- * Editable, mobile-friendly terms form with Thai/English labels.
- * Owner: dev-1 (D3). Styles in terms-form.css, imported by this module.
- */
+/** Thai-first loan terms form. Styles live in terms-form.css. */
 import "./terms-form.css";
-import {
-  dayFromIsoDate,
-  isoDateFromDay,
-  LIMITS,
-  normaliseName,
-  TERMS_FIELDS,
-  utf8Length,
-} from "./types";
+import { dayFromIsoDate, isoDateFromDay, LIMITS, normaliseName, utf8Length } from "./types";
 import type { Bilingual, TermsField, TermsInput } from "./types";
+import { buildTerms, defaultFirstDueDate, interestFromTerms, toScheduleInput } from "./schedule";
+import type { Frequency, ScheduleField, ScheduleInput } from "./schedule";
+import { formatBaht, formatDate } from "./render";
 
-export type TermsFormErrors = Partial<Record<TermsField, Bilingual>>;
+export type TermsFormErrors = Partial<Record<TermsField | ScheduleField, Bilingual>>;
 
 export interface TermsFormOptions {
-  /** Every edit: the valid terms, or null while any field is invalid, plus the current errors. */
+  /** Every edit: valid signed terms or null, plus current field errors. */
   onChange?(terms: TermsInput | null, errors: TermsFormErrors): void;
-  /** Form submitted (Enter / Go) with valid terms. */
+  /** Form submitted with valid terms. */
   onSubmit?(terms: TermsInput): void;
 }
 
 export interface TermsForm {
-  /** Loads values (e.g. from the AI), keeping other fields, and highlights the unsure ones. */
-  fill(values: Partial<TermsInput>, unsure?: readonly TermsField[]): void;
+  /** Loads values from either the schedule form or the legacy TermsInput shape. */
+  fill(values: Partial<TermsInput> | Partial<ScheduleInput>, unsure?: readonly (TermsField | ScheduleField)[]): void;
   /** The valid terms, or null. */
   value(): TermsInput | null;
   errors(): TermsFormErrors;
@@ -33,39 +26,52 @@ export interface TermsForm {
   destroy(): void;
 }
 
-type NumericField = "amount" | "instalments" | "perInstalment" | "daysBetween" | "lateFee";
-type NameField = "lenderName" | "borrowerName";
+type TextField = "lenderName" | "borrowerName" | "amount" | "ratePercent" | "repayLength" | "firstDueDate" | "lateFee";
+type InputField = ScheduleField;
 
-interface FieldDefinition {
-  label: string;
-  inputType: "text" | "date";
-  help: string;
-  numeric?: boolean;
-}
-
-const FIELD_DEFINITIONS: Record<TermsField, FieldDefinition> = {
-  lenderName: { label: "Lender name / ชื่อผู้ให้กู้", inputType: "text", help: "1–30 UTF-8 bytes / 1–30 ไบต์ UTF-8" },
-  borrowerName: { label: "Borrower name / ชื่อผู้กู้", inputType: "text", help: "1–30 UTF-8 bytes / 1–30 ไบต์ UTF-8" },
-  amount: { label: "Amount lent (baht) / จำนวนเงินกู้ (บาท)", inputType: "text", help: "Whole baht / จำนวนเต็มบาท", numeric: true },
-  instalments: { label: "Number of instalments / จำนวนงวด", inputType: "text", help: "Whole number / จำนวนเต็ม", numeric: true },
-  perInstalment: { label: "Amount per instalment (baht) / จำนวนเงินต่องวด (บาท)", inputType: "text", help: "Whole baht / จำนวนเต็มบาท", numeric: true },
-  daysBetween: { label: "Days between instalments / จำนวนวันระหว่างงวด", inputType: "text", help: "Whole number of days / จำนวนวันเต็ม", numeric: true },
-  firstDueDate: { label: "First due date / วันครบกำหนดงวดแรก", inputType: "date", help: "UTC calendar date / วันที่ตามปฏิทิน UTC" },
-  lateFee: { label: "Late fee per late instalment (baht) / ค่าปรับต่องวดที่ล่าช้า (บาท)", inputType: "text", help: "Enter 0 for no late fee / กรอก 0 หากไม่มีค่าปรับ", numeric: true },
+const FIELD_LABELS: Record<TextField, [string, string]> = {
+  lenderName: ["ชื่อผู้ให้กู้", "Lender name"],
+  borrowerName: ["ชื่อผู้กู้", "Borrower name"],
+  amount: ["จำนวนเงินกู้ (บาท)", "Amount lent (baht)"],
+  ratePercent: ["อัตราดอกเบี้ย (%)", "Interest rate (%)"],
+  repayLength: ["ระยะเวลาชำระคืน", "Repay over"],
+  firstDueDate: ["วันชำระงวดแรก", "First payment date"],
+  lateFee: ["ค่าปรับต่องวดที่จ่ายล่าช้า (บาท)", "Late fee per late payment (baht)"],
 };
 
-const NUMERIC_LIMITS: Record<NumericField, { min: number; max: number }> = {
-  amount: LIMITS.amount,
-  instalments: LIMITS.instalments,
-  perInstalment: LIMITS.perInstalment,
-  daysBetween: LIMITS.daysBetween,
-  lateFee: LIMITS.lateFee,
-};
+const FREQUENCIES: Array<{ value: Frequency; th: string; en: string }> = [
+  { value: "daily", th: "ทุกวัน", en: "Daily" },
+  { value: "weekly", th: "ทุกสัปดาห์", en: "Weekly" },
+  { value: "biweekly", th: "ทุก 2 สัปดาห์", en: "Every 2 weeks" },
+  { value: "monthly", th: "ทุกเดือน", en: "Monthly" },
+  { value: "once", th: "ครั้งเดียว", en: "Once at the end" },
+];
 
+const SCHEDULE_KEYS: readonly ScheduleField[] = [
+  "lenderName", "borrowerName", "amount", "ratePercent", "rateUnit", "repayLength", "repayUnit", "frequency", "firstDueDate", "lateFee",
+];
+const LEGACY_ONLY_KEYS: readonly TermsField[] = ["instalments", "perInstalment", "daysBetween"];
+const DAY_MS = 86_400_000;
 let nextFormId = 0;
 
-function bilingual(en: string, th: string): Bilingual {
-  return { en, th };
+function bi(th: string, en: string): HTMLElement {
+  const wrapper = document.createElement("span");
+  wrapper.className = "terms-form__bi";
+  const thNode = document.createElement("span");
+  thNode.lang = "th";
+  thNode.textContent = th;
+  const enNode = document.createElement("span");
+  enNode.lang = "en";
+  enNode.textContent = en;
+  wrapper.append(thNode, enNode);
+  return wrapper;
+}
+
+function formatCalculatedBaht(amount: number): string {
+  const fixed = amount.toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1");
+  const [whole, fraction] = fixed.split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `฿${grouped}${fraction ? `.${fraction}` : ""}`;
 }
 
 function cloneTerms(terms: TermsInput | null): TermsInput | null {
@@ -73,270 +79,474 @@ function cloneTerms(terms: TermsInput | null): TermsInput | null {
 }
 
 function cloneErrors(errors: TermsFormErrors): TermsFormErrors {
-  return Object.fromEntries(
-    Object.entries(errors).map(([field, error]) => [field, error ? { ...error } : error]),
-  ) as TermsFormErrors;
+  return Object.fromEntries(Object.entries(errors).map(([field, value]) => [field, value ? { ...value } : value])) as TermsFormErrors;
 }
 
-/** Renders the form into `container` and returns a handle. */
+/** Renders a rate and repayment schedule form into the supplied container. */
 export function mountTermsForm(container: HTMLElement, options: TermsFormOptions = {}): TermsForm {
   const prefix = `terms-form-${++nextFormId}`;
   const form = document.createElement("form");
   form.className = "terms-form";
   form.noValidate = true;
-
   const heading = document.createElement("h2");
-  heading.className = "terms-form__heading";
-  heading.textContent = "Loan terms / เงื่อนไขเงินกู้";
+  heading.append(bi("รายละเอียดเงินกู้", "Loan details"));
+
+  const inputs = {} as Record<TextField, HTMLInputElement>;
+  const selects = {} as Record<"rateUnit" | "repayUnit", HTMLSelectElement>;
+  const wrappers = {} as Record<InputField, HTMLElement>;
+  const errors = {} as Record<InputField, HTMLElement>;
+  const unsureNotes = {} as Record<InputField, HTMLElement>;
+  const counters = {} as Partial<Record<"lenderName" | "borrowerName", HTMLOutputElement>>;
+  let frequency: Frequency = "monthly";
 
   const grid = document.createElement("div");
   grid.className = "terms-form__grid";
 
-  const inputs = {} as Record<TermsField, HTMLInputElement>;
-  const errorTextByField = {} as Record<TermsField, HTMLParagraphElement>;
-  const helpByField = {} as Record<TermsField, HTMLParagraphElement>;
-  const counters = {} as Partial<Record<NameField, HTMLOutputElement>>;
-  const unsureNotes = {} as Record<TermsField, HTMLParagraphElement>;
-
-  for (const field of TERMS_FIELDS) {
-    const definition = FIELD_DEFINITIONS[field];
+  const createField = (field: InputField, labelParts: [string, string], control: HTMLElement, helpParts: [string, string]): HTMLElement => {
     const wrapper = document.createElement("div");
     wrapper.className = "terms-form__field";
     wrapper.dataset.field = field;
-
-    const inputId = `${prefix}-${field}`;
+    wrappers[field] = wrapper;
     const label = document.createElement("label");
     label.className = "terms-form__label";
-    label.htmlFor = inputId;
-    label.textContent = definition.label;
-
-    const input = document.createElement("input");
-    input.id = inputId;
-    input.name = field;
-    input.type = definition.inputType;
-    input.className = "terms-form__input";
-    input.autocomplete = field === "lenderName" || field === "borrowerName" ? "name" : "off";
-    if (definition.numeric) {
-      input.inputMode = "numeric";
-      input.pattern = "[0-9]*";
-      input.autocomplete = "off";
-    }
-    input.setAttribute("aria-invalid", "false");
-    inputs[field] = input;
-
-    const help = document.createElement("p");
-    help.id = `${inputId}-help`;
-    help.className = "terms-form__help";
-    help.textContent = definition.help;
-    helpByField[field] = help;
-
+    label.htmlFor = `${prefix}-${field}`;
+    label.append(bi(labelParts[0], labelParts[1]));
+    control.id = `${prefix}-${field}`;
+    if (control instanceof HTMLInputElement) control.classList.add("terms-form__input");
+    if (control instanceof HTMLSelectElement) control.classList.add("terms-form__select");
+    const helpText = document.createElement("p");
+    helpText.id = `${prefix}-${field}-help`;
+    helpText.className = "terms-form__help";
+    helpText.append(bi(helpParts[0], helpParts[1]));
     const error = document.createElement("p");
-    error.id = `${inputId}-error`;
+    error.id = `${prefix}-${field}-error`;
     error.className = "terms-form__error";
     error.setAttribute("aria-live", "polite");
-    error.hidden = true;
-    errorTextByField[field] = error;
-
+    errors[field] = error;
     const unsure = document.createElement("p");
     unsure.className = "terms-form__unsure";
-    unsure.textContent = "Please check this suggested value / โปรดตรวจสอบค่าที่แนะนำ";
+    unsure.append(bi("โปรดตรวจสอบค่านี้", "Please check this suggested value"));
     unsure.hidden = true;
     unsureNotes[field] = unsure;
+    control.setAttribute("aria-describedby", `${helpText.id} ${error.id}`);
+    control.setAttribute("aria-invalid", "false");
+    wrapper.append(label, control, helpText, error, unsure);
+    return wrapper;
+  };
 
-    const describedBy = [help.id, error.id];
-    if (field === "lenderName" || field === "borrowerName") {
-      const counter = document.createElement("output");
-      counter.id = `${inputId}-counter`;
-      counter.className = "terms-form__counter";
-      counter.htmlFor = inputId;
-      counter.value = `0/${LIMITS.nameBytes.max}`;
-      counter.setAttribute("aria-live", "polite");
-      counters[field] = counter;
-      describedBy.push(counter.id);
+  const makeInput = (field: TextField, type: string, inputMode?: string): HTMLInputElement => {
+    const input = document.createElement("input");
+    input.type = type;
+    input.name = field;
+    input.autocomplete = field === "lenderName" || field === "borrowerName" ? "name" : "off";
+    if (inputMode) input.inputMode = inputMode;
+    inputs[field] = input;
+    return input;
+  };
 
-      const meta = document.createElement("div");
-      meta.className = "terms-form__meta";
-      meta.append(help, counter);
-      wrapper.append(label, input, meta, error, unsure);
-    } else {
-      wrapper.append(label, input, help, error, unsure);
-    }
-    input.setAttribute("aria-describedby", describedBy.join(" "));
-    grid.append(wrapper);
+  const lender = makeInput("lenderName", "text");
+  lender.maxLength = 60;
+  lender.autocomplete = "name";
+  const lenderField = createField("lenderName", FIELD_LABELS.lenderName, lender, ["กรอกชื่อสั้น ๆ", "Enter a short name"]);
+  const borrower = makeInput("borrowerName", "text");
+  borrower.maxLength = 60;
+  borrower.autocomplete = "name";
+  const borrowerField = createField("borrowerName", FIELD_LABELS.borrowerName, borrower, ["กรอกชื่อสั้น ๆ", "Enter a short name"]);
+  for (const field of ["lenderName", "borrowerName"] as const) {
+    const counter = document.createElement("output");
+    counter.className = "terms-form__counter";
+    counter.value = `0/${LIMITS.nameBytes.max}`;
+    counter.setAttribute("aria-live", "polite");
+    counters[field] = counter;
+    wrappers[field].append(counter);
   }
+  const amount = makeInput("amount", "text", "numeric");
+  amount.pattern = "[0-9]*";
+  const amountField = createField("amount", FIELD_LABELS.amount, amount, ["จำนวนเต็มบาท", "Whole baht"]);
 
-  const submitButton = document.createElement("button");
-  submitButton.type = "submit";
-  submitButton.className = "terms-form__submit";
-  submitButton.textContent = "Review terms / ตรวจสอบข้อตกลง";
-  form.append(heading, grid, submitButton);
+  const rate = makeInput("ratePercent", "text", "decimal");
+  rate.value = "0";
+  rate.placeholder = "0";
+  const rateUnit = document.createElement("select");
+  rateUnit.name = "rateUnit";
+  selects.rateUnit = rateUnit;
+  const rateUnitChoices: Array<[string, string, string]> = [
+    ["month", "ต่อเดือน", "Per month"],
+    ["year", "ต่อปี", "Per year"],
+  ];
+  for (const [value, th, en] of rateUnitChoices) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = `${th} / ${en}`;
+    rateUnit.append(option);
+  }
+  rateUnit.value = "year";
+  rateUnit.setAttribute("aria-label", "หน่วยอัตราดอกเบี้ย / Interest rate unit");
+  const rateField = createField("ratePercent", FIELD_LABELS.ratePercent, rate, ["กรอก 0 ได้", "Enter 0 for no interest"]);
+  rateField.append(rateUnit);
+  wrappers.rateUnit = rateField;
+  errors.rateUnit = errors.ratePercent;
+  unsureNotes.rateUnit = unsureNotes.ratePercent;
+
+  const repayLength = makeInput("repayLength", "text", "numeric");
+  repayLength.pattern = "[0-9]*";
+  const repayUnit = document.createElement("select");
+  repayUnit.name = "repayUnit";
+  selects.repayUnit = repayUnit;
+  const repayUnitChoices: Array<[string, string, string]> = [
+    ["days", "วัน / Days", ""],
+    ["weeks", "สัปดาห์ / Weeks", ""],
+    ["months", "เดือน / Months", ""],
+  ];
+  for (const [value, label] of repayUnitChoices) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    repayUnit.append(option);
+  }
+  repayUnit.value = "months";
+  repayUnit.setAttribute("aria-label", "หน่วยระยะเวลาชำระ / Repayment period unit");
+  const durationField = createField("repayLength", FIELD_LABELS.repayLength, repayLength, ["กำหนดระยะเวลารวม", "Choose the full repayment period"]);
+  durationField.append(repayUnit);
+  wrappers.repayUnit = durationField;
+  errors.repayUnit = errors.repayLength;
+  unsureNotes.repayUnit = unsureNotes.repayLength;
+
+  const frequencyWrapper = document.createElement("fieldset");
+  frequencyWrapper.className = "terms-form__frequency terms-form__field";
+  frequencyWrapper.dataset.field = "frequency";
+  wrappers.frequency = frequencyWrapper;
+  const frequencyLegend = document.createElement("legend");
+  frequencyLegend.className = "terms-form__label";
+  frequencyLegend.append(bi("ความถี่ในการชำระ", "How often to pay"));
+  frequencyWrapper.append(frequencyLegend);
+  const chips = document.createElement("div");
+  chips.className = "terms-form__chips";
+  const frequencyButtons = new Map<Frequency, HTMLButtonElement>();
+  for (const choice of FREQUENCIES) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "terms-form__chip";
+    chip.dataset.frequency = choice.value;
+    chip.setAttribute("aria-pressed", String(choice.value === frequency));
+    chip.append(bi(choice.th, choice.en));
+    frequencyButtons.set(choice.value, chip);
+    chips.append(chip);
+  }
+  frequencyWrapper.append(chips);
+  const frequencyError = document.createElement("p");
+  frequencyError.id = `${prefix}-frequency-error`;
+  frequencyError.className = "terms-form__error";
+  frequencyError.setAttribute("aria-live", "polite");
+  frequencyWrapper.append(frequencyError);
+  errors.frequency = frequencyError;
+  const frequencyUnsure = document.createElement("p");
+  frequencyUnsure.className = "terms-form__unsure";
+  frequencyUnsure.append(bi("โปรดตรวจสอบความถี่นี้", "Please check this suggested frequency"));
+  frequencyUnsure.hidden = true;
+  unsureNotes.frequency = frequencyUnsure;
+  frequencyWrapper.append(frequencyUnsure);
+  const frequencyHelp = document.createElement("p");
+  frequencyHelp.id = `${prefix}-frequency-help`;
+  frequencyHelp.className = "terms-form__help";
+  frequencyHelp.append(bi("ชำระครั้งเดียวคือจ่ายเมื่อครบกำหนด", "Once means one payment at the end"));
+  frequencyWrapper.append(frequencyHelp);
+  chips.setAttribute("role", "group");
+  chips.setAttribute("aria-label", "ความถี่ในการชำระ / Payment frequency");
+  chips.setAttribute("aria-describedby", `${frequencyHelp.id} ${frequencyError.id}`);
+
+  const firstDueDate = makeInput("firstDueDate", "date");
+  const firstDueField = createField("firstDueDate", FIELD_LABELS.firstDueDate, firstDueDate, ["กำหนดวันที่ต้องการ", "Choose the date you want"]);
+  const lateFee = makeInput("lateFee", "text", "numeric");
+  lateFee.pattern = "[0-9]*";
+  lateFee.value = "0";
+  const lateFeeField = createField("lateFee", FIELD_LABELS.lateFee, lateFee, ["กรอก 0 หากไม่มีค่าปรับ", "Enter 0 for no late fee"]);
+
+  grid.append(lenderField, borrowerField, amountField, rateField, durationField, frequencyWrapper, firstDueField, lateFeeField);
+
+  const summary = document.createElement("section");
+  summary.className = "terms-form__summary";
+  summary.hidden = true;
+  summary.setAttribute("aria-live", "polite");
+  const summaryHeading = document.createElement("h3");
+  summaryHeading.append(bi("สรุปการชำระ", "Payment summary"));
+  const summaryText = document.createElement("p");
+  summaryText.className = "terms-form__summary-text";
+  const summaryError = document.createElement("p");
+  summaryError.className = "terms-form__summary-error";
+  summaryError.setAttribute("role", "alert");
+  summary.append(summaryHeading, summaryText, summaryError);
+
+  const submit = document.createElement("button");
+  submit.type = "submit";
+  submit.className = "terms-form__submit";
+  submit.append(bi("ตรวจสอบข้อตกลง", "Review terms"));
+  form.append(heading, grid, summary, submit);
   container.replaceChildren(form);
+
+  const today = Math.floor(Date.now() / DAY_MS);
+  const defaultDate = defaultFirstDueDate("monthly", 30, today);
+  firstDueDate.value = isoDateFromDay(defaultDate);
+  repayLength.value = "1";
+
+  const refreshDefaultDate = () => {
+    if (touched.has("firstDueDate")) return;
+    const length = Number(repayLength.value);
+    if (!Number.isSafeInteger(length) || length < 1) return;
+    const unitDays = selects.repayUnit.value === "months" ? 30 : selects.repayUnit.value === "weeks" ? 7 : 1;
+    const repayDays = length * unitDays;
+    if (!Number.isSafeInteger(repayDays)) return;
+    firstDueDate.value = isoDateFromDay(defaultFirstDueDate(frequency, repayDays, today));
+  };
 
   let currentValue: TermsInput | null = null;
   let currentErrors: TermsFormErrors = {};
   let disabled = false;
   let destroyed = false;
   let showAllErrors = false;
-  const touched = new Set<TermsField>();
-  const unsureFields = new Set<TermsField>();
+  const touched = new Set<InputField>();
+  const unsureFields = new Set<InputField>();
 
-  function setError(field: TermsField, error: Bilingual): void {
-    currentErrors[field] = error;
-  }
-
-  function readName(field: NameField): string | null {
-    const normalized = normaliseName(inputs[field].value);
-    const byteCount = utf8Length(normalized);
-    const counter = counters[field];
-    if (counter) counter.value = `${byteCount}/${LIMITS.nameBytes.max}`;
-
-    if (normalized.length === 0) {
-      setError(field, bilingual("Enter a name.", "กรุณากรอกชื่อ"));
-      return null;
-    }
-    if (/[\u0000-\u001f\u007f-\u009f]/.test(normalized)) {
-      setError(field, bilingual("A name cannot contain control characters.", "ชื่อห้ามมีอักขระควบคุม"));
-      return null;
-    }
-    if (byteCount > LIMITS.nameBytes.max) {
-      setError(field, bilingual("A name must be no more than 30 UTF-8 bytes.", "ชื่อต้องมีความยาวไม่เกิน 30 ไบต์ UTF-8"));
-      return null;
-    }
-    return normalized;
-  }
-
-  function readInteger(field: NumericField): number | null {
-    const raw = inputs[field].value.trim();
-    const { min, max } = NUMERIC_LIMITS[field];
-    if (raw.length === 0) {
-      setError(field, bilingual("Enter a value.", "กรุณากรอกข้อมูล"));
-      return null;
-    }
-    if (!/^[0-9]+$/.test(raw)) {
-      setError(field, bilingual("Enter a whole number.", "กรุณากรอกจำนวนเต็ม"));
-      return null;
-    }
-    const value = Number(raw);
-    if (!Number.isSafeInteger(value) || value < min || value > max) {
-      setError(field, bilingual(
-        `Enter a value from ${min} to ${max}.`,
-        `กรุณากรอกค่าระหว่าง ${min} ถึง ${max}`,
-      ));
-      return null;
-    }
-    return value;
-  }
-
-  function readFirstDueDate(): number | null {
-    const raw = inputs.firstDueDate.value;
-    if (!raw) {
-      setError("firstDueDate", bilingual("Choose a first due date.", "กรุณาเลือกวันครบกำหนดงวดแรก"));
-      return null;
-    }
-    const day = dayFromIsoDate(raw);
-    if (day === null) {
-      setError("firstDueDate", bilingual("Choose a valid calendar date.", "กรุณาเลือกวันที่ถูกต้อง"));
-      return null;
-    }
-    const { min, max } = LIMITS.firstDueDate;
-    if (day < min || day > max) {
-      setError("firstDueDate", bilingual(
-        `The date must be from ${min} to ${max} days after 1970-01-01.`,
-        `วันที่ต้องอยู่ระหว่าง ${min} ถึง ${max} วันหลัง 1970-01-01`,
-      ));
-      return null;
-    }
-    return day;
-  }
-
-  function validate(): void {
+  const readInput = (): { value: ScheduleInput | null; result?: ReturnType<typeof buildTerms>; errors: TermsFormErrors } => {
     const nextErrors: TermsFormErrors = {};
-    currentErrors = nextErrors;
-
-    const lenderName = readName("lenderName");
-    const borrowerName = readName("borrowerName");
-    const amount = readInteger("amount");
-    const instalments = readInteger("instalments");
-    const perInstalment = readInteger("perInstalment");
-    const daysBetween = readInteger("daysBetween");
-    const firstDueDate = readFirstDueDate();
-    const lateFee = readInteger("lateFee");
-
-    currentValue = Object.keys(currentErrors).length === 0
-      ? {
-          lenderName: lenderName!,
-          borrowerName: borrowerName!,
-          amount: amount!,
-          instalments: instalments!,
-          perInstalment: perInstalment!,
-          daysBetween: daysBetween!,
-          firstDueDate: firstDueDate!,
-          lateFee: lateFee!,
-        }
-      : null;
-  }
-
-  function updateView(): void {
-    for (const field of TERMS_FIELDS) {
-      const fieldError = currentErrors[field];
-      const isVisible = Boolean(fieldError && (showAllErrors || touched.has(field)));
-      errorTextByField[field].textContent = isVisible && fieldError ? `${fieldError.en} / ${fieldError.th}` : "";
-      errorTextByField[field].hidden = !isVisible;
-      inputs[field].setAttribute("aria-invalid", String(isVisible));
-      const wrapper = inputs[field].closest<HTMLElement>(".terms-form__field");
-      if (wrapper) wrapper.dataset.invalid = String(isVisible);
-      unsureNotes[field].hidden = !unsureFields.has(field);
+    const nameValue = (field: "lenderName" | "borrowerName") => {
+      const clean = normaliseName(inputs[field].value);
+      if (counters[field]) counters[field]!.value = `${utf8Length(clean)}/${LIMITS.nameBytes.max}`;
+      if (!clean) nextErrors[field] = { en: "Enter a name.", th: "กรุณากรอกชื่อ" };
+      else if (/^[\s\p{P}\p{S}]*$/u.test(clean)) nextErrors[field] = { en: "Enter a name with letters or numbers.", th: "กรุณากรอกชื่อที่มีตัวอักษรหรือตัวเลข" };
+      else if (/[\u0000-\u001f\u007f-\u009f]/.test(clean)) {
+        nextErrors[field] = { en: "Remove unusual marks from the name.", th: "กรุณาลบสัญลักษณ์ที่ไม่รองรับออกจากชื่อ" };
+      } else if (utf8Length(clean) > LIMITS.nameBytes.max) {
+        nextErrors[field] = { en: "Keep the name short so it fits on both phones.", th: "กรุณากรอกชื่อให้สั้นเพื่อให้แสดงได้บนโทรศัพท์ทั้งสองเครื่อง" };
+      }
+      return clean;
+    };
+    const parseInteger = (field: "amount" | "repayLength" | "lateFee"): number | null => {
+      const raw = inputs[field].value.trim();
+      if (!/^[0-9]+$/.test(raw)) {
+        nextErrors[field] = { en: "Enter a whole number.", th: "กรุณากรอกจำนวนเต็ม" };
+        return null;
+      }
+      const value = Number(raw);
+      const min = field === "lateFee" ? LIMITS.lateFee.min : 1;
+      const max = field === "amount" ? LIMITS.amount.max : field === "lateFee" ? LIMITS.lateFee.max : Number.MAX_SAFE_INTEGER;
+      if (!Number.isSafeInteger(value) || value < min || value > max) {
+        nextErrors[field] = { en: field === "amount" ? "Enter an amount from ฿1 to ฿10,000,000." : field === "lateFee" ? "Enter a late fee from ฿0 to ฿65,535." : "Enter at least 1.", th: field === "amount" ? "กรุณากรอกจำนวนเงินตั้งแต่ ฿1 ถึง ฿10,000,000" : field === "lateFee" ? "กรุณากรอกค่าปรับตั้งแต่ ฿0 ถึง ฿65,535" : "กรุณากรอกอย่างน้อย 1" };
+        return null;
+      }
+      return value;
+    };
+    const lenderName = nameValue("lenderName");
+    const borrowerName = nameValue("borrowerName");
+    const amountValue = parseInteger("amount");
+    const rateRaw = inputs.ratePercent.value.trim();
+    const ratePercent = /^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(rateRaw) ? Number(rateRaw) : Number.NaN;
+    if (!Number.isFinite(ratePercent) || ratePercent < 0) nextErrors.ratePercent = { en: "Enter a rate of 0% or more.", th: "กรุณากรอกอัตราดอกเบี้ยตั้งแต่ 0% ขึ้นไป" };
+    const repayLengthValue = parseInteger("repayLength");
+    const dateDay = dayFromIsoDate(firstDueDate.value);
+    if (dateDay === null || dateDay < LIMITS.firstDueDate.min || dateDay > LIMITS.firstDueDate.max) {
+      nextErrors.firstDueDate = { en: "Choose a valid first payment date.", th: "กรุณาเลือกวันครบกำหนดงวดแรกที่ถูกต้อง" };
     }
-    submitButton.disabled = disabled || currentValue === null;
-    form.setAttribute("aria-disabled", String(disabled));
-  }
+    const lateFeeValue = parseInteger("lateFee");
+    if (Object.keys(nextErrors).length) return { value: null, errors: nextErrors };
 
-  function refresh(notify: boolean): void {
-    validate();
-    updateView();
+    const schedule: ScheduleInput = {
+      lenderName,
+      borrowerName,
+      amount: amountValue!,
+      ratePercent,
+      rateUnit: selects.rateUnit.value as ScheduleInput["rateUnit"],
+      repayLength: repayLengthValue!,
+      repayUnit: selects.repayUnit.value as ScheduleInput["repayUnit"],
+      frequency,
+      firstDueDate: dateDay!,
+      lateFee: lateFeeValue!,
+    };
+    const result = buildTerms(schedule);
+    if ("error" in result) {
+      const field: InputField = result.error.en.includes("Too many payments") ? "repayLength" : "ratePercent";
+      nextErrors[field] = result.error;
+      return { value: null, result, errors: nextErrors };
+    }
+    return { value: schedule, result, errors: nextErrors };
+  };
+
+  const updateSummary = (result: ReturnType<typeof buildTerms> | undefined, error: Bilingual | undefined) => {
+    summaryError.replaceChildren();
+    summaryText.replaceChildren();
+    summary.hidden = false;
+    if (!result || "error" in result) {
+      if (error) summaryError.append(bi(error.th, error.en));
+      else summary.hidden = true;
+      return;
+    }
+    const terms = result.terms;
+    const actualTotal = terms.instalments * terms.perInstalment;
+    const interest = interestFromTerms(terms);
+    const dateEnStart = formatDate(result.breakdown.firstDueDate, "en");
+    const dateEnEnd = formatDate(result.breakdown.lastDueDate, "en");
+    const dateThStart = formatDate(result.breakdown.firstDueDate, "th");
+    const dateThEnd = formatDate(result.breakdown.lastDueDate, "th");
+    const unit = selects.repayUnit.value;
+    const freq = FREQUENCIES.find((choice) => choice.value === frequency)!;
+    const rateUnit = selects.rateUnit.value === "month" ? "ต่อเดือน" : "ต่อปี";
+    const rateUnitEn = selects.rateUnit.value === "month" ? "per month" : "per year";
+    const realRate = `${(interest.realYearlyRate * 100).toFixed(1)}%`;
+    const interestAmount = formatCalculatedBaht(result.breakdown.totalInterest);
+    const totalAmount = formatBaht(actualTotal);
+    const durationTh = `${inputs.repayLength.value} ${unit === "days" ? "วัน" : unit === "weeks" ? "สัปดาห์" : "เดือน"}`;
+    const durationEn = `${inputs.repayLength.value} ${unit}`;
+    const pieces: Array<[string, string]> = [
+      [`${terms.borrowerName} ชำระ ${formatBaht(terms.perInstalment)} ${freq.th} ${terms.instalments} งวด จาก ${dateThStart} ถึง ${dateThEnd} รวม ${totalAmount} เป็นดอกเบี้ย ${interestAmount}`, `${terms.borrowerName} pays ${formatBaht(terms.perInstalment)} ${freq.en.toLowerCase()} ${terms.instalments} times, ${dateEnStart} to ${dateEnEnd}. Total ${totalAmount}, of which ${interestAmount} is interest.`],
+      [`กำหนดชำระทุก ${terms.daysBetween} วัน · ระยะเวลา ${durationTh} · อัตราที่กรอก ${ratePercentText()}% ${rateUnit} · ต้นทุนต่อปีจริงประมาณ ${realRate}`, `Payments every ${terms.daysBetween} days · over ${durationEn} · entered rate ${ratePercentText()}% ${rateUnitEn} · real yearly cost about ${realRate}.`],
+    ];
+    if (result.breakdown.roundingExtra > ROUNDING_DISPLAY_THRESHOLD) {
+      pieces.push([`การปัดยอดเพิ่ม ${formatCalculatedBaht(result.breakdown.roundingExtra)}`, `Rounding added ${formatCalculatedBaht(result.breakdown.roundingExtra)}.`]);
+    }
+    for (const [th, en] of pieces) {
+      const line = document.createElement("p");
+      line.append(bi(th, en));
+      summaryText.append(line);
+    }
+    function ratePercentText(): string {
+      const value = Number(inputs.ratePercent.value);
+      return Number.isFinite(value) ? String(value) : "0";
+    }
+  };
+
+  const refresh = (notify: boolean) => {
+    const validation = readInput();
+    currentErrors = validation.errors;
+    currentValue = validation.result && "terms" in validation.result ? { ...validation.result.terms } : null;
+    for (const field of SCHEDULE_KEYS) {
+      const errorField: ScheduleField = field === "rateUnit" ? "ratePercent" : field === "repayUnit" ? "repayLength" : field;
+      const fieldError = currentErrors[errorField];
+      const isVisible = Boolean(fieldError && (showAllErrors || touched.has(errorField)));
+      errors[field].replaceChildren(isVisible && fieldError ? bi(fieldError.th, fieldError.en) : document.createTextNode(""));
+      errors[field].hidden = !isVisible;
+      wrappers[field].dataset.invalid = String(isVisible);
+      const control = field === "rateUnit" ? selects.rateUnit : field === "repayUnit" ? selects.repayUnit : field === "frequency" ? chips : inputs[field as TextField];
+      control.setAttribute("aria-invalid", String(isVisible));
+      unsureNotes[field].hidden = !(unsureFields.has(field) || unsureFields.has(errorField));
+    }
+    for (const [value, chip] of frequencyButtons) chip.setAttribute("aria-pressed", String(value === frequency));
+    submit.disabled = disabled || currentValue === null;
+    for (const field of SCHEDULE_KEYS) {
+      if (field === "rateUnit") selects.rateUnit.disabled = disabled;
+      else if (field === "repayUnit") selects.repayUnit.disabled = disabled;
+      else if (field === "frequency") for (const chip of frequencyButtons.values()) chip.disabled = disabled;
+      else inputs[field as TextField].disabled = disabled;
+    }
+    const scheduleError = validation.result && "error" in validation.result ? validation.result.error : undefined;
+    updateSummary(validation.result, scheduleError);
     if (notify) options.onChange?.(cloneTerms(currentValue), cloneErrors(currentErrors));
-  }
+  };
 
-  function handleInput(event: Event): void {
+  const handleInput = (event: Event) => {
     if (destroyed) return;
-    const target = event.target as HTMLInputElement;
-    const field = target.name as TermsField;
-    if (!TERMS_FIELDS.includes(field)) return;
+    const target = event.target as HTMLInputElement | HTMLSelectElement;
+    const field = target.name as InputField;
+    if (!SCHEDULE_KEYS.includes(field)) return;
     touched.add(field);
     unsureFields.delete(field);
+    if (field === "repayLength" || field === "repayUnit") refreshDefaultDate();
     refresh(true);
-  }
-
-  form.addEventListener("input", handleInput);
-  form.addEventListener("submit", (event) => {
+  };
+  const onFrequencyClick = (event: Event) => {
+    const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-frequency]");
+    if (!target) return;
+    frequency = target.dataset.frequency as Frequency;
+    touched.add("frequency");
+    unsureFields.delete("frequency");
+    refreshDefaultDate();
+    refresh(true);
+  };
+  const onSubmit = (event: Event) => {
     event.preventDefault();
     if (destroyed || disabled) return;
     showAllErrors = true;
     refresh(false);
     if (currentValue) options.onSubmit?.({ ...currentValue });
-  });
-
+  };
+  form.addEventListener("input", handleInput);
+  form.addEventListener("change", handleInput);
+  chips.addEventListener("click", onFrequencyClick);
+  form.addEventListener("submit", onSubmit);
   refresh(false);
+
+  const setScheduleValue = (field: ScheduleField, value: unknown) => {
+    if (field === "frequency") {
+      if (typeof value === "string" && FREQUENCIES.some((choice) => choice.value === value)) frequency = value as Frequency;
+    } else if (field === "rateUnit" || field === "repayUnit") {
+      const select = selects[field];
+      if (value !== undefined && value !== null) select.value = String(value);
+    } else if (field in inputs) {
+      const input = inputs[field as TextField];
+      if (field === "firstDueDate" && typeof value === "number") input.value = isoDateFromDay(value);
+      else input.value = value === undefined || value === null ? "" : String(value);
+    }
+  };
+
+  const fallbackTerms = (legacy: Partial<TermsInput>): TermsInput => {
+    const parsedAmount = Number(inputs.amount.value);
+    const amountValue = Number.isSafeInteger(parsedAmount) && parsedAmount > 0 ? parsedAmount : 5_000;
+    const prior = currentValue ?? {
+      lenderName: inputs.lenderName.value || "Lender",
+      borrowerName: inputs.borrowerName.value || "Borrower",
+      amount: amountValue,
+      instalments: 1,
+      perInstalment: amountValue,
+      daysBetween: 30,
+      firstDueDate: dayFromIsoDate(firstDueDate.value) ?? defaultDate,
+      lateFee: Number(lateFee.value) || 0,
+    };
+    return {
+      ...prior,
+      ...legacy,
+      lenderName: legacy.lenderName ?? prior.lenderName,
+      borrowerName: legacy.borrowerName ?? prior.borrowerName,
+      amount: legacy.amount ?? prior.amount,
+      instalments: legacy.instalments ?? prior.instalments,
+      perInstalment: legacy.perInstalment ?? prior.perInstalment,
+      daysBetween: legacy.daysBetween ?? prior.daysBetween,
+      firstDueDate: legacy.firstDueDate ?? prior.firstDueDate,
+      lateFee: legacy.lateFee ?? prior.lateFee,
+    };
+  };
 
   return {
     fill(values, unsure = []) {
       if (destroyed) return;
-      for (const field of TERMS_FIELDS) {
-        if (!Object.prototype.hasOwnProperty.call(values, field)) continue;
-        const value = values[field];
-        if (field === "firstDueDate") {
-          try {
-            inputs[field].value = isoDateFromDay(value as number);
-          } catch {
-            inputs[field].value = "";
+      const incoming = values as Partial<TermsInput> & Partial<ScheduleInput>;
+      if (LEGACY_ONLY_KEYS.some((field) => Object.prototype.hasOwnProperty.call(incoming, field))) {
+        const translated = toScheduleInput(fallbackTerms(incoming));
+        for (const field of SCHEDULE_KEYS) setScheduleValue(field, translated[field]);
+        // The visible rate model remains flat/simple; retain the exact legacy total after rounding.
+        const legacyPer = incoming.perInstalment ?? currentValue?.perInstalment;
+        const legacyCount = incoming.instalments ?? currentValue?.instalments;
+        if (legacyPer !== undefined && legacyCount !== undefined && incoming.ratePercent === undefined) {
+          const result = buildTerms(translated);
+          if ("terms" in result && result.terms.perInstalment !== legacyPer) {
+            const totalInterest = Math.max(0, legacyPer * legacyCount - translated.amount);
+            const periodDays = translated.repayLength * (translated.repayUnit === "months" ? 30 : translated.repayUnit === "weeks" ? 7 : 1);
+            translated.ratePercent = totalInterest === 0 ? 0 : totalInterest / translated.amount * 365 / periodDays * 100;
+            setScheduleValue("ratePercent", translated.ratePercent);
           }
-        } else {
-          inputs[field].value = value === undefined || value === null ? "" : String(value);
         }
-        touched.add(field);
       }
+      for (const field of SCHEDULE_KEYS) {
+        if (Object.prototype.hasOwnProperty.call(incoming, field)) setScheduleValue(field, incoming[field]);
+      }
+      if (Object.prototype.hasOwnProperty.call(incoming, "firstDueDate")) touched.add("firstDueDate");
+      else refreshDefaultDate();
       unsureFields.clear();
-      for (const field of unsure) unsureFields.add(field);
+      for (const field of unsure) {
+        if (field === "instalments") unsureFields.add("repayLength");
+        else if (field === "perInstalment") unsureFields.add("ratePercent");
+        else if (field === "daysBetween") unsureFields.add("frequency");
+        else if (SCHEDULE_KEYS.includes(field as ScheduleField)) unsureFields.add(field as ScheduleField);
+      }
+      for (const field of SCHEDULE_KEYS) if (Object.prototype.hasOwnProperty.call(incoming, field)) touched.add(field);
       showAllErrors = false;
       refresh(true);
     },
@@ -349,19 +559,23 @@ export function mountTermsForm(container: HTMLElement, options: TermsFormOptions
     setDisabled(value) {
       if (destroyed) return;
       disabled = value;
-      for (const field of TERMS_FIELDS) inputs[field].disabled = value;
-      updateView();
+      refresh(false);
     },
     focus() {
       if (destroyed || disabled) return;
-      const field = TERMS_FIELDS.find((candidate) => currentErrors[candidate]) ?? "lenderName";
-      inputs[field].focus();
+      const field = SCHEDULE_KEYS.find((candidate) => currentErrors[candidate] && candidate in inputs) as TextField | undefined;
+      (field ? inputs[field] : inputs.lenderName).focus();
     },
     destroy() {
       if (destroyed) return;
       destroyed = true;
       form.removeEventListener("input", handleInput);
+      form.removeEventListener("change", handleInput);
+      form.removeEventListener("submit", onSubmit);
+      chips.removeEventListener("click", onFrequencyClick);
       form.remove();
     },
   };
 }
+
+const ROUNDING_DISPLAY_THRESHOLD = 0.005;
