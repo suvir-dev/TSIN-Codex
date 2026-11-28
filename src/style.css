@@ -140,6 +140,7 @@ h1 span { color: var(--muted); font-weight: 500; }
 .receiver-status-card[data-signal="hearing"] .signal-visual span { background: var(--violet); }
 .receiver-status-card[data-signal="undecoded"] { border-color: var(--danger); }
 .receiver-status-card[data-signal="undecoded"] .status-lamp { background: var(--danger); }
+.receiver-status-card[data-signal="other-sound"] .status-lamp { background: var(--muted); }
 @keyframes lamp-pulse { 50% { opacity: 0.35; transform: scale(1.5); } }
 @media (prefers-reduced-motion: reduce) {
   .signal-visual span { transition: none; }

@@ -369,11 +369,11 @@ export async function startReceive(
         session.savedSamples += event.data.length;
       }
       const events = session.receiver.push(event.data);
-      reportSignal(session, session.monitor.pushLevels(session.receiver.takeBandLevels()));
+      reportSignal(session, session.monitor.pushFrames(session.receiver.takeBandFrames()));
       reportEvents(session, events);
       try { session.handlers.onLevel?.(session.monitor.meter()); } catch { /* UI errors must not stop capture. */ }
     };
-    receiver.takeBandLevels();
+    receiver.takeBandFrames();
 
     source.connect(processor);
     processor.connect(silentGain);

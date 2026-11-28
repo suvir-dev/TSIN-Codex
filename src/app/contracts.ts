@@ -11,21 +11,47 @@ export type ReceiverState =
   | "unsupported"
   | "error";
 
+/** Why a sound in the band didn't become a message. */
+export type ReceiverVerdict = "not-chirp" | "damaged" | "partial" | "weak" | "marginal" | "garbled";
+
 /** What the receiver can tell about sound in the band before (or instead of) a message. */
 export type ReceiverSignal =
   /** Sustained sound in the band: possibly a message arriving. */
-  | { kind: "hearing" }
+  /** `chirpLike` is null until about a second in, when there's enough to tell. */
+  | { kind: "hearing"; snrDb: number; chirpLike: boolean | null }
   /** The sound stopped. */
   | { kind: "quiet" }
-  /** Sound was heard but no message came out of it. */
-  | { kind: "undecoded"; reason: "damaged" | "unreadable"; durationMs: number };
+  /** Sound was heard but no message came out of it, with measurements. */
+  | {
+      kind: "undecoded";
+      verdict: ReceiverVerdict;
+      /** For "partial": "start" if listening began mid-sound, "end" if it stopped mid-sound. */
+      missed: "start" | "end" | null;
+      durationMs: number;
+      /** Typical level above the room's background noise, dB. */
+      snrDb: number;
+      peakSnrDb: number;
+      /** Share of the sound with Chirp-like tones, 0–1. */
+      chirpShare: number;
+      shortestMessageMs: number;
+    };
+
+/** Live reading while listening. */
+export interface ReceiverLevel {
+  /** Loudness above the room's background, from 0 (background) to 1 (strong). */
+  level: number;
+  /** True while a sound is being followed. */
+  active: boolean;
+  /** Typical level of the current sound above the background, dB. */
+  snrDb: number;
+  chirpLike: boolean | null;
+}
 
 export interface ReceiverHandlers {
   onMessage(message: ReceivedMessage): void;
   onStatus(state: ReceiverState, detail?: string): void;
   onSignal?(signal: ReceiverSignal): void;
-  /** In-band loudness above the room's background, from 0 (background) to 1 (strong). */
-  onLevel?(level: number): void;
+  onLevel?(level: ReceiverLevel): void;
 }
 
 export interface SimulationConditions {

@@ -1,11 +1,13 @@
 import "./style.css";
 import type {
   ChirpPort,
+  ReceiverLevel,
   ReceiverSignal,
   ReceiverState,
   SimulationConditions,
   SoundSettings,
 } from "./app/contracts";
+import { describeHearing, describeUndecoded } from "./app/feedback";
 import { describeBand, send, simulate, startReceive, stopReceive } from "./lib/audio";
 import type { SampleImpairments } from "./lib/channel";
 import { AUDIBLE_BAND_START_HZ, MAX_BAND_START_HZ, ULTRASOUND_BAND_START_HZ, bandRange } from "./lib/wave";
@@ -27,12 +29,23 @@ const audioPort: ChirpPort = {
         // "received" needs no status change: onMessage shows the text and listening continues.
       },
       onSignal: (feedback) => {
-        const signal: ReceiverSignal = feedback.type === "undecoded"
-          ? { kind: "undecoded", reason: feedback.reason, durationMs: feedback.durationMs }
-          : { kind: feedback.type };
+        let signal: ReceiverSignal;
+        if (feedback.type === "undecoded") {
+          const { type: _type, ...report } = feedback;
+          signal = { kind: "undecoded", ...report };
+        } else if (feedback.type === "hearing") {
+          signal = { kind: "hearing", snrDb: feedback.snrDb, chirpLike: feedback.chirpLike };
+        } else {
+          signal = { kind: "quiet" };
+        }
         handlers.onSignal?.(signal);
       },
-      onLevel: ({ levelDb, floorDb }) => handlers.onLevel?.(Math.min(1, Math.max(0, (levelDb - floorDb) / 30))),
+      onLevel: ({ levelDb, floorDb, active, snrDb, chirpLike }) => handlers.onLevel?.({
+        level: Math.min(1, Math.max(0, (levelDb - floorDb) / 30)),
+        active,
+        snrDb,
+        chirpLike,
+      }),
     }, settings);
   },
   async stopReceive() {
@@ -107,17 +120,26 @@ export function mountApp(root: HTMLElement, port?: ChirpPort): void {
   let receiverState: ReceiverState = port ? "ready" : "unsupported";
   let bandStartHz = loadBandStart();
   let undecodedTimer: number | undefined;
-  let pendingLevel: number | null = null;
+  let pendingLevel: ReceiverLevel | null = null;
+  let lastLiveText = 0;
 
-  function setLevel(level: number): void {
+  function setLevel(reading: ReceiverLevel): void {
     // Coalesce updates to one per animation frame.
     if (pendingLevel === null) {
       requestAnimationFrame(() => {
-        signalVisual.style.setProperty("--level", (pendingLevel ?? 0).toFixed(2));
+        const latest = pendingLevel;
         pendingLevel = null;
+        if (!latest) return;
+        signalVisual.style.setProperty("--level", latest.level.toFixed(2));
+        // Keep the live numbers current while a sound is arriving, a few times a second.
+        const now = performance.now();
+        if (latest.active && statusCard.dataset.signal === "hearing" && now - lastLiveText > 300) {
+          lastLiveText = now;
+          receiveStatus.textContent = describeHearing(latest.snrDb, latest.chirpLike, describeBand(bandStartHz));
+        }
       });
     }
-    pendingLevel = level;
+    pendingLevel = reading;
   }
 
   function clearSignal(): void {
@@ -132,7 +154,7 @@ export function mountApp(root: HTMLElement, port?: ChirpPort): void {
       window.clearTimeout(undecodedTimer);
       statusCard.dataset.signal = "hearing";
       receiverStatus.textContent = "Picking up a signal…";
-      receiveStatus.textContent = `Hearing sound on ${describeBand(bandStartHz)}. Decoding as it arrives.`;
+      receiveStatus.textContent = describeHearing(signal.snrDb, signal.chirpLike, describeBand(bandStartHz));
       receiveStatus.dataset.tone = "active";
     } else if (signal.kind === "quiet") {
       if (statusCard.dataset.signal === "hearing") {
@@ -141,16 +163,15 @@ export function mountApp(root: HTMLElement, port?: ChirpPort): void {
         receiveStatus.textContent = "The sound stopped. Finishing the decode…";
       }
     } else {
-      statusCard.dataset.signal = "undecoded";
-      receiverStatus.textContent = signal.reason === "damaged" ? "Heard a damaged message" : "Heard something, couldn’t decode it";
-      const seconds = signal.durationMs >= 1_000 ? ` for ${(signal.durationMs / 1000).toFixed(1)} s` : "";
-      receiveStatus.textContent = signal.reason === "damaged"
-        ? "A message arrived but failed its checksum, so it isn’t shown. Ask the sender to try again, closer or somewhere quieter."
-        : `Heard sound on this band${seconds}, but no message came through. If someone was sending, try moving closer, turning their volume up, or both switching to a lower band.`;
-      receiveStatus.dataset.tone = "error";
+      const text = describeUndecoded(signal, describeBand(bandStartHz), bandStartHz);
+      statusCard.dataset.signal = text.tone === "error" ? "undecoded" : "other-sound";
+      receiverStatus.textContent = text.title;
+      receiveStatus.textContent = text.detail;
+      if (text.tone === "error") receiveStatus.dataset.tone = "error";
+      else delete receiveStatus.dataset.tone;
       window.clearTimeout(undecodedTimer);
       undecodedTimer = window.setTimeout(() => {
-        if (statusCard.dataset.signal !== "undecoded") return;
+        if (statusCard.dataset.signal !== "undecoded" && statusCard.dataset.signal !== "other-sound") return;
         delete statusCard.dataset.signal;
         if (receiverState === "listening") receiverStatus.textContent = "Listening for a nearby signal";
       }, 6_000);

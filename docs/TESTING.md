@@ -77,9 +77,9 @@ Keep the volume moderate. High-frequency tones can be unpleasant even when they 
 
 ### When a message doesn't arrive
 
-While listening, the receiver card shows **Picking up a signal…** when there is sound in the band. If that sound ends without a message, it says it heard something but couldn't decode it, or that the message arrived damaged. That tells two problems apart:
-- **Nothing was heard:** the tones aren't reaching the microphone at all. Check the volume, distance, and that both laptops use the same band.
-- **Heard, but not decoded:** the tones arrive, but too weak or too noisy. Move closer, raise the volume, or move both laptops to a lower band. In a noisy room, a band around 11–13 kHz holds up much better than **Ultrasound**, because laptop speakers and microphones are far weaker above 15 kHz.
+While listening, the receiver card shows **Picking up a signal…** when there is sound in the band, how far it is above the room's noise, and whether it sounds like Chirp. If the sound ends without a message, the card says why, with numbers. For example: *Chirp tones too faint: heard for 3.7 s, but only 11 dB above the room's noise; decoding needs about 12 dB*. It might instead say the opening was missed, the sound wasn't Chirp, or strong tones didn't decode. [The protocol notes](protocol.md#signal-feedback) list every verdict.
+- **Nothing reported at all:** the tones aren't reaching the microphone. Check the volume, distance, and that both laptops use the same band.
+- **Too faint or borderline:** move closer, raise the volume, or move both laptops to a lower band. In a noisy room, a band around 11–13 kHz holds up much better than **Ultrasound**, because laptop speakers and microphones are far weaker above 15 kHz.
 
 ### When a message fails: save the recording
 

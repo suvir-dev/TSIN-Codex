@@ -73,11 +73,24 @@ So the receiver:
 
 ### Signal feedback
 
-While listening, the receiver also measures the sound level inside the listening band, once per 1024-sample frame (`src/lib/signal.ts`). Sound outside the band, such as talking while listening on a high band, doesn't count.
-- **Background:** the first half-second of real sound sets the room's background level. The start-up silence a microphone produces is ignored. Afterwards the background follows the room slowly while nothing is arriving.
-- **Hearing:** sound that stays 9 dB or more above the background for 250 ms shows **Picking up a signal…**. The bars on the receiver card follow the in-band level.
-- **Undecoded:** when that sound drops back for 450 ms, the receiver waits 1.5 s for the decoder. If no message arrives, it says it heard something but couldn't decode it. If the decoder rejected it, for example on a checksum failure, it says the message arrived damaged. Sounds shorter than 600 ms, like a clap, aren't reported.
-- **New background:** loud sound lasting over 20 s is too long for a message, so it becomes the new background instead of a report.
+While listening, the receiver also analyses the listening band once per 1024-sample frame with an FFT (`src/lib/signal.ts`). Sound outside the band, such as talking while listening on a high band, doesn't count. Each frame gives two numbers:
+- **Level:** the band's loudness, compared with the room's background. The first half-second of real sound sets the background; the start-up silence a microphone produces is ignored. The background then follows the room slowly while nothing is arriving.
+- **Tonality:** the share of the band's power in its strongest few bins. Chirp's tones score 0.9–1.0; noise, music and voices score about 0.5–0.65. A frame counts as Chirp-like at 0.75 or more.
+
+A sound starts when the band is 9 dB above the background for 250 ms, or 3 dB above it while Chirp-like, which catches faint tones. The card shows **Picking up a signal…** with the live margin above the background and, after about a second, whether it sounds like Chirp. ggwave opens every message with a marker that isn't tonal, so it doesn't judge sooner.
+
+If the sound ends without a message, the receiver waits 1.5 s for the decoder, then reports one verdict with its measurements:
+
+| Verdict | When | Suggested fix |
+| --- | --- | --- |
+| Not Chirp | Under 40% of the sound was Chirp-like | None needed, unless someone was sending |
+| Damaged | The decoder rejected it, such as a checksum failure | Send again, closer or somewhere quieter |
+| Partial | Tones were already playing when listening started, were still playing when it stopped, or were shorter than the shortest message (1.45 s) | Start listening first; keep listening until the send finishes |
+| Too faint | Under 12 dB above the background | Move closer, raise the volume, or use a lower band |
+| Borderline | 12–20 dB | A little closer or louder |
+| Strong but undecoded | 20 dB or more | Check both laptops use the same band; reduce echo, distortion or interruptions |
+
+These thresholds come from running ggwave transmissions, noise and a synthetic voice through the receiver. In the same tests ggwave decoded tones too faint for this detector to notice, so when nothing is reported at all, the tones most likely aren't reaching the microphone. Sounds shorter than 600 ms are ignored, and loud sound lasting over 20 s becomes the new background.
 
 ggwave allows four instances at a time. A listening session or simulation uses two and frees them when it ends; sending uses one only while encoding.
 

@@ -19,6 +19,8 @@
 import type { GgwaveModule } from "ggwave";
 import { ProtocolError, decodeMessage, encodeMessage } from "./protocol";
 import { FrequencyShifter } from "./shift";
+import { BandAnalyzer } from "./signal";
+import type { BandFrame } from "./signal";
 
 export const GGWAVE_SAMPLE_RATE = 48_000;
 export const GGWAVE_FRAME_SAMPLES = 1024;
@@ -291,13 +293,8 @@ export class WaveReceiver {
   private received = 0;
   private recentMessages: Array<{ text: string; at: number }> = [];
   private heldErrors: Array<{ event: WaveEvent; at: number }> = [];
-  /** Band-pass used only to measure the level when the band needs no shift. */
-  private levelFilter: FrequencyShifter | null = null;
-  private readonly levelBand: { low: number; high: number };
-  private measuring = false;
-  private levelSum = 0;
-  private levelCount = 0;
-  private levels: number[] = [];
+  /** Measures the listening band frame by frame, once someone asks for it. */
+  private analyzer: BandAnalyzer | null = null;
 
   private constructor(module: GgwaveModule, inputSampleRate: number, bandStartHz: number) {
     const first = createInstance(module);
@@ -316,35 +313,20 @@ export class WaveReceiver {
     this.shifter = shift === 0
       ? null
       : new FrequencyShifter(GGWAVE_SAMPLE_RATE, low - BAND_MARGIN_HZ, high + BAND_MARGIN_HZ, -shift);
-    this.levelBand = { low: low - BAND_MARGIN_HZ, high: high + BAND_MARGIN_HZ };
   }
 
   /**
-   * In-band level (dBFS) of each 1024-sample frame received since the last
-   * call. Only sound inside the listening band counts, so talking or noise
-   * outside it doesn't register. Measuring starts with the first call.
+   * Level and tonality of each 1024-sample frame of the listening band
+   * received since the last call. Only sound inside the band counts, so
+   * talking or noise outside it doesn't register. Measuring starts with the
+   * first call.
    */
-  takeBandLevels(): number[] {
-    if (!this.measuring) {
-      this.measuring = true;
-      if (!this.shifter) this.levelFilter = new FrequencyShifter(GGWAVE_SAMPLE_RATE, this.levelBand.low, this.levelBand.high, 0);
+  takeBandFrames(): BandFrame[] {
+    if (!this.analyzer) {
+      this.analyzer = new BandAnalyzer();
+      return [];
     }
-    const levels = this.levels;
-    this.levels = [];
-    return levels;
-  }
-
-  private measure(banded: Float32Array): void {
-    for (let i = 0; i < banded.length; i += 1) {
-      this.levelSum += banded[i] * banded[i];
-      this.levelCount += 1;
-      if (this.levelCount === GGWAVE_FRAME_SAMPLES) {
-        const rms = Math.sqrt(this.levelSum / GGWAVE_FRAME_SAMPLES);
-        this.levels.push(rms > 0 ? 20 * Math.log10(rms) : -120);
-        this.levelSum = 0;
-        this.levelCount = 0;
-      }
-    }
+    return this.analyzer.take();
   }
 
   /** Starts a receiver for audio at `inputSampleRate`, listening in the band starting at `bandStartHz`. */
@@ -366,7 +348,8 @@ export class WaveReceiver {
     if (this.feeders.length === 0 || samples.length === 0) return [];
     const resampled = this.resampler ? this.resampler.process(samples) : samples;
     const input = this.shifter ? this.shifter.process(resampled) : resampled;
-    if (this.measuring) this.measure(this.levelFilter ? this.levelFilter.process(resampled) : input);
+    // `input` has the listening band at ggwave's audible tone band, where the analyzer looks.
+    this.analyzer?.push(input);
     this.received += input.length;
 
     const events: WaveEvent[] = [];
