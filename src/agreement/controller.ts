@@ -315,15 +315,16 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     if (before !== handshake.phase) notice = null;
     if (result.notices.length > 0) notice = result.notices[result.notices.length - 1];
     for (const message of result.send) void chirp(message);
-    if (before !== handshake.phase) onPhaseChange(handshake.phase);
+    // A chirp is queued right now: keep effect sounds out of its way.
+    if (before !== handshake.phase) onPhaseChange(handshake.phase, sending || result.send.length > 0);
     update();
   }
 
-  function onPhaseChange(phase: Phase): void {
-    if (phase === "review") feedbackFor("received", sending);
-    if (phase === "waiting-for-lender") feedbackFor("signed", sending);
+  function onPhaseChange(phase: Phase, chirping: boolean): void {
+    if (phase === "review") feedbackFor("received", chirping);
+    if (phase === "waiting-for-lender") feedbackFor("signed", chirping);
     if (phase === "mismatch") {
-      feedbackFor("error", sending);
+      feedbackFor("error", chirping);
       void stopListening();
     }
     if (phase === "agreed") {
