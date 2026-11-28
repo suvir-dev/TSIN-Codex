@@ -36,7 +36,7 @@ export interface AgreementAppOptions {
   /** Stops the Sound test's receiver, so this flow can use the microphone. */
   releaseMicrophone(): Promise<void>;
   /** Mounts the AI "describe the loan" panel into the lender screen, if available. */
-  mountAi?(container: HTMLElement, fill: (values: Partial<TermsInput>, unsure: TermsField[]) => void): void;
+  mountAi?(container: HTMLElement, fill: (values: Partial<TermsInput>, unsure: TermsField[]) => void): { destroy(): void };
 }
 
 type View = "home" | "lend" | "receive" | "record" | "history" | "check" | "simulate";
@@ -464,7 +464,8 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     }), null);
     if (!form) formSlot.append(h("p", { class: "error-line" }, "The terms form isn't available yet."));
     cleanups.push(() => safely(() => form?.destroy(), undefined));
-    options.mountAi?.(aiSlot, (values, unsure) => form?.fill(values, unsure));
+    const ai = safely(() => options.mountAi?.(aiSlot, (values, unsure) => form?.fill(values, unsure)), undefined);
+    if (ai) cleanups.push(() => ai.destroy());
     updateDraft();
   }
 

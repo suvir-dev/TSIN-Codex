@@ -153,3 +153,19 @@ button .bi > [lang="en"], button.bi > [lang="en"] { color: inherit; opacity: 0.8
   .hold-button.holding .hold-fill { transition-timing-function: steps(3); }
   .airtime.running .airtime-fill { animation-timing-function: steps(10); }
 }
+
+/* AI: describe the loan */
+.ai-panel { margin: 0 0 1rem; padding: 0.9rem; border: 1px solid var(--violet); border-radius: 12px; background: rgb(193 184 255 / 0.06); }
+.ai-intro { margin: 0 0 0.6rem; font-size: 0.9rem; }
+.ai-text {
+  width: 100%; min-height: 84px; padding: 0.7rem; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg); color: var(--text); font-size: 16px; line-height: 1.5; resize: vertical;
+}
+.ai-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+.talk-button { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.talk-button.recording { border-color: var(--danger); background: rgb(255 155 167 / 0.18); }
+.ai-status, .ai-transcript, .ai-privacy { margin: 0.5rem 0 0; font-size: 0.82rem; }
+.ai-status:empty, .ai-transcript:empty { display: none; }
+.ai-status.error { color: var(--danger); }
+.ai-transcript { color: var(--muted); }
+.ai-privacy { color: var(--muted); font-size: 0.75rem; }
