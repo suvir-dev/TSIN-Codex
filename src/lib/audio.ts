@@ -212,13 +212,32 @@ function processingWarnings(settings: MediaTrackSettings): string[] {
   return warnings;
 }
 
+/**
+ * Silence played after every chirp. A phone is still sending the last part of
+ * the sound to its speaker when playback reports "ended" (iPhone Safari doesn't
+ * report that delay at all). Reopening the microphone then switches the phone
+ * to call-style audio and cuts the tail, which holds ggwave's end marker, so
+ * the other phone can't decode the message. The silent tail makes "ended"
+ * mean the real sound has already left the speaker.
+ */
+export const CHIRP_TAIL_MS = 600;
+/** Never hand the audio back sooner than this after a chirp, whatever latency the browser reports. */
+const MIN_DRAIN_MS = 300;
+
+/** The chirp followed by `tailMs` of silence. */
+export function withTrailingSilence(samples: Float32Array, sampleRate: number, tailMs = CHIRP_TAIL_MS): Float32Array {
+  const padded = new Float32Array(samples.length + Math.round((sampleRate * tailMs) / 1000));
+  padded.set(samples);
+  return padded;
+}
+
 function playbackDrainMs(context: AudioContext): number {
   const contextWithOutputLatency = context as AudioContext & { outputLatency?: number };
   const baseLatency = Number.isFinite(context.baseLatency) ? context.baseLatency : 0;
   const outputLatency = Number.isFinite(contextWithOutputLatency.outputLatency)
     ? contextWithOutputLatency.outputLatency!
     : 0;
-  return Math.min(1_500, Math.ceil((baseLatency + outputLatency + 0.05) * 1000));
+  return Math.min(1_500, Math.max(MIN_DRAIN_MS, Math.ceil((baseLatency + outputLatency + 0.05) * 1000)));
 }
 
 /**
@@ -332,8 +351,9 @@ async function playSamples(samples: Float32Array, onStart?: (airtimeMs: number) 
     throw new AudioIOError("audio-unsupported", "The browser could not start audio playback. Tap to send.");
   }
   // ggwave renders at 48 kHz; Web Audio resamples the buffer to the device rate.
-  const buffer = context.createBuffer(1, samples.length, GGWAVE_SAMPLE_RATE);
-  buffer.getChannelData(0).set(samples);
+  const padded = withTrailingSilence(samples, GGWAVE_SAMPLE_RATE);
+  const buffer = context.createBuffer(1, padded.length, GGWAVE_SAMPLE_RATE);
+  buffer.getChannelData(0).set(padded);
 
   const source = context.createBufferSource();
   source.buffer = buffer;

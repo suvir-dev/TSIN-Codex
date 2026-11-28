@@ -296,3 +296,15 @@ describe("binary data", () => {
     expect(monitor.pushFrames(frames(-60, 200)).filter((item) => item.type === "undecoded")).toEqual([]);
   });
 });
+
+describe("chirp playback tail", () => {
+  it("adds silence after the chirp, so the end marker leaves the speaker before the microphone reopens", async () => {
+    const { CHIRP_TAIL_MS, withTrailingSilence } = await import("./audio");
+    const chirp = Float32Array.from({ length: 4_800 }, (_, i) => Math.sin(i));
+    const padded = withTrailingSilence(chirp, SR);
+    expect(CHIRP_TAIL_MS).toBeGreaterThanOrEqual(500);
+    expect(padded.length).toBe(chirp.length + Math.round((SR * CHIRP_TAIL_MS) / 1000));
+    expect(padded.subarray(0, chirp.length)).toEqual(chirp);
+    expect(padded.subarray(chirp.length).every((sample) => sample === 0)).toBe(true);
+  });
+});
