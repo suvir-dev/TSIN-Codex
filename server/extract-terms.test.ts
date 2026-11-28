@@ -9,12 +9,14 @@ const goodAnswer = {
   lenderName: "สมชาย",
   borrowerName: "Somying",
   amount: 5000,
-  instalments: 3,
-  perInstalment: 1800,
-  daysBetween: 30,
+  ratePercent: 2,
+  rateUnit: "month",
+  repayLength: 10,
+  repayUnit: "weeks",
+  frequency: "weekly",
   firstDueDate: "2026-12-05",
   lateFee: null,
-  unsure: ["firstDueDate"],
+  unsure: ["rateUnit"],
 };
 
 /** A stand-in for the OpenAI client that records its calls. */
@@ -48,8 +50,8 @@ describe("POST /api/extract-terms", () => {
     expect(result.status).toBe(200);
     expect(result.body).toEqual({
       transcript: "Lend Somying 5,000 baht, 3 monthly payments of 1,800",
-      terms: { lenderName: "สมชาย", borrowerName: "Somying", amount: 5000, instalments: 3, perInstalment: 1800, daysBetween: 30, firstDueDate: "2026-12-05" },
-      unsure: ["firstDueDate"],
+      terms: { lenderName: "สมชาย", borrowerName: "Somying", amount: 5000, ratePercent: 2, rateUnit: "month", repayLength: 10, repayUnit: "weeks", frequency: "weekly", firstDueDate: "2026-12-05" },
+      unsure: ["rateUnit"],
     });
     expect(fake.calls.transcriptions).toHaveLength(0);
     const request = fake.calls.responses[0];
@@ -58,6 +60,8 @@ describe("POST /api/extract-terms", () => {
     expect(request.input[0].content).toContain("Saturday 2026-11-28 in the Asia/Bangkok timezone");
     expect(request.input[0].content).toContain("Never invent a value");
     expect(request.input[0].content).toContain("ห้าพัน = 5000");
+    expect(request.input[0].content).toContain("3% ต่อเดือน");
+    expect(request.text.format.schema.required).toEqual(expect.arrayContaining(["ratePercent", "rateUnit", "repayLength", "repayUnit", "frequency"]));
   });
 
   it("transcribes a recording first and returns the transcript", async () => {
@@ -122,10 +126,15 @@ describe("POST /api/extract-terms", () => {
 
 describe("cleaning the AI's answer", () => {
   it("drops out-of-range or malformed values and marks them unsure", () => {
-    expect(cleanTerms({ ...goodAnswer, amount: 20_000_000, instalments: 2.5, firstDueDate: "next Friday", daysBetween: 0, unsure: ["bogus", "lateFee"] })).toEqual({
-      terms: { lenderName: "สมชาย", borrowerName: "Somying", perInstalment: 1800 },
-      unsure: ["amount", "instalments", "daysBetween", "firstDueDate", "lateFee"],
+    expect(cleanTerms({ ...goodAnswer, amount: 20_000_000, ratePercent: -1, rateUnit: "week", repayLength: 2.5, frequency: "hourly", firstDueDate: "next Friday", unsure: ["bogus", "lateFee"] })).toEqual({
+      terms: { lenderName: "สมชาย", borrowerName: "Somying", repayUnit: "weeks" },
+      unsure: ["amount", "ratePercent", "rateUnit", "repayLength", "frequency", "firstDueDate", "lateFee"],
     });
+  });
+
+  it("keeps 0% interest, rounds the rate to 2 decimals, and leaves unsaid fields out", () => {
+    expect(cleanTerms({ amount: 1000, ratePercent: 0, rateUnit: "year", unsure: [] })).toEqual({ terms: { amount: 1000, ratePercent: 0, rateUnit: "year" }, unsure: [] });
+    expect(cleanTerms({ ratePercent: 1.23456, unsure: [] }).terms.ratePercent).toBe(1.23);
   });
 
   it("keeps a late fee of 0 and flags names longer than 30 bytes", () => {

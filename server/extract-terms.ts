@@ -9,8 +9,7 @@
  * lender checks the terms and confirms.
  */
 import OpenAI, { toFile } from "openai";
-import { LIMITS, TERMS_FIELDS, dayFromIsoDate, normaliseName, utf8Length } from "../src/agreement/types.js";
-import type { TermsField } from "../src/agreement/types.js";
+import { LIMITS, dayFromIsoDate, normaliseName, utf8Length } from "../src/agreement/types.js";
 
 /** Confirmed in OpenAI's docs (Nov 2026): the recommended model for recorded speech. Override with OPENAI_TRANSCRIBE_MODEL. */
 export const DEFAULT_TRANSCRIBE_MODEL = "gpt-transcribe";
@@ -22,19 +21,42 @@ export const MAX_TEXT_CHARS = 2_000;
 export const MAX_AUDIO_BYTES = 3_000_000;
 const AUDIO_TYPES = ["audio/webm", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/wav", "audio/x-m4a", "audio/aac"];
 
-/** What the form receives. Dates are "YYYY-MM-DD". */
+/**
+ * The terms form's own fields (see src/agreement/schedule.ts): what the lender
+ * says, not the computed schedule. The form works out the number of payments
+ * and the amount per payment from these. Dates are "YYYY-MM-DD".
+ */
+export const FORM_FIELDS = [
+  "lenderName",
+  "borrowerName",
+  "amount",
+  "ratePercent",
+  "rateUnit",
+  "repayLength",
+  "repayUnit",
+  "frequency",
+  "firstDueDate",
+  "lateFee",
+] as const;
+export type FormField = (typeof FORM_FIELDS)[number];
+export const RATE_UNITS = ["month", "year"] as const;
+export const REPAY_UNITS = ["days", "weeks", "months"] as const;
+export const FREQUENCIES = ["daily", "weekly", "biweekly", "monthly", "once"] as const;
+
 export interface ExtractedTerms {
   lenderName?: string;
   borrowerName?: string;
   amount?: number;
-  instalments?: number;
-  perInstalment?: number;
-  daysBetween?: number;
+  ratePercent?: number;
+  rateUnit?: (typeof RATE_UNITS)[number];
+  repayLength?: number;
+  repayUnit?: (typeof REPAY_UNITS)[number];
+  frequency?: (typeof FREQUENCIES)[number];
   firstDueDate?: string;
   lateFee?: number;
 }
 
-export type ExtractSuccess = { transcript: string; terms: ExtractedTerms; unsure: TermsField[] };
+export type ExtractSuccess = { transcript: string; terms: ExtractedTerms; unsure: FormField[] };
 export type ExtractErrorCode = "no-key" | "bad-request" | "no-speech" | "timeout" | "api-error";
 export type ExtractFailure = { error: { code: ExtractErrorCode; message: string } };
 export interface HandlerResult {
@@ -73,24 +95,28 @@ export interface ExtractDeps {
 
 const nullable = (type: string, description: string) => ({ type: [type, "null"], description });
 
+const nullableEnum = (values: readonly string[], description: string) => ({ type: ["string", "null"], enum: [...values, null], description });
+
 /** Structured Outputs schema: every field present, null when not said. */
 export const TERMS_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: [...TERMS_FIELDS, "unsure"],
+  required: [...FORM_FIELDS, "unsure"],
   properties: {
     lenderName: nullable("string", "Name of the person lending the money, exactly as said."),
     borrowerName: nullable("string", "Name of the person borrowing the money, exactly as said."),
     amount: nullable("integer", "Amount lent, in whole baht."),
-    instalments: nullable("integer", "Number of repayments."),
-    perInstalment: nullable("integer", "Amount of each repayment, in whole baht."),
-    daysBetween: nullable("integer", "Days between repayments: weekly 7, every two weeks 14, monthly 30."),
-    firstDueDate: nullable("string", "Date of the first repayment, YYYY-MM-DD."),
-    lateFee: nullable("integer", "Fee per late repayment in whole baht. 0 if the speaker said there is no late fee; null if not mentioned."),
+    ratePercent: nullable("number", "Interest rate as a percentage, per month or per year as said (see rateUnit). 0 if they said there is no interest."),
+    rateUnit: nullableEnum(RATE_UNITS, "Whether ratePercent is per month or per year."),
+    repayLength: nullable("integer", "How long the borrower has to repay, as a count of repayUnit."),
+    repayUnit: nullableEnum(REPAY_UNITS, "Unit of repayLength."),
+    frequency: nullableEnum(FREQUENCIES, "How often the borrower pays: daily, weekly, biweekly (every 2 weeks), monthly, or once (one payment at the end)."),
+    firstDueDate: nullable("string", "Date of the first payment, YYYY-MM-DD."),
+    lateFee: nullable("integer", "Fee per late payment in whole baht. 0 if they said there is no late fee; null if not mentioned."),
     unsure: {
       type: "array",
       description: "Fields you had to guess, compute, or that were ambiguous.",
-      items: { type: "string", enum: [...TERMS_FIELDS] },
+      items: { type: "string", enum: [...FORM_FIELDS] },
     },
   },
 } as const;
@@ -108,10 +134,13 @@ export function instructions(now: Date): string {
     "You fill in a loan agreement form from what a lender said or typed. The text may be Thai or English, or a mix.",
     `Today is ${today.weekday} ${today.iso} in the Asia/Bangkok timezone. Turn relative dates such as "next Friday", "พรุ่งนี้" or "end of the month" into real YYYY-MM-DD dates from today.`,
     "Extract only what was said. Never invent a value: use null for anything not mentioned.",
-    "You may compute a value that follows directly from stated values (for example the amount per repayment from a stated total and number of repayments), but then list that field in unsure.",
+    "Fill the form's fields, not a payment schedule: the form works out the number of payments and the amount per payment itself.",
+    "Interest: \"3% ต่อเดือน\" or \"3% a month\" is ratePercent 3 with rateUnit month; \"20% ต่อปี\" is 20 per year; \"ไม่มีดอกเบี้ย\" or \"no interest\" is 0. If a rate has no unit, choose month and list rateUnit in unsure.",
+    "If they give a total to repay or an amount per payment instead of a rate, you may work out the flat rate (total interest = amount × yearly rate × days / 365), but then list ratePercent in unsure.",
+    "Repayment: \"ผ่อน 10 งวด ทุกสัปดาห์\" is frequency weekly, repayLength 10, repayUnit weeks. \"ยืม 3 เดือน\" is repayLength 3, repayUnit months. One payment at the end is frequency once.",
     "List every field you had to guess, compute, or that was ambiguous in unsure.",
     "Amounts are whole baht. Thai number words are numbers: ห้าพัน = 5000, หนึ่งหมื่น = 10000, สองพันห้า = 2500, แสน = 100000.",
-    "\"Monthly\" or \"ทุกเดือน\" means 30 days between repayments; \"weekly\" or \"ทุกสัปดาห์\" means 7.",
+    "\"Monthly\" or \"ทุกเดือน\" is monthly; \"weekly\" or \"ทุกสัปดาห์\" or \"ทุกอาทิตย์\" is weekly; \"ทุกวัน\" is daily; \"ทุกสองสัปดาห์\" is biweekly.",
     "Keep names as spoken, in the script they were said in. Don't translate names.",
   ].join("\n");
 }
@@ -157,30 +186,50 @@ function extension(mimeType: string): string {
 }
 
 /** Keeps only values the form can use; anything out of range is dropped and marked unsure. */
-export function cleanTerms(raw: unknown): { terms: ExtractedTerms; unsure: TermsField[] } {
+export function cleanTerms(raw: unknown): { terms: ExtractedTerms; unsure: FormField[] } {
   const value = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const unsure = new Set<TermsField>(
-    Array.isArray(value.unsure) ? value.unsure.filter((field): field is TermsField => TERMS_FIELDS.includes(field as TermsField)) : [],
+  const unsure = new Set<FormField>(
+    Array.isArray(value.unsure) ? value.unsure.filter((field): field is FormField => FORM_FIELDS.includes(field as FormField)) : [],
   );
   const terms: ExtractedTerms = {};
+  const absent = (field: FormField) => value[field] === null || value[field] === undefined;
   for (const field of ["lenderName", "borrowerName"] as const) {
     const name = value[field];
     if (typeof name !== "string" || !normaliseName(name)) continue;
     terms[field] = normaliseName(name);
     if (utf8Length(terms[field]!) > LIMITS.nameBytes.max) unsure.add(field);
   }
-  for (const field of ["amount", "instalments", "perInstalment", "daysBetween", "lateFee"] as const) {
+  const integer = (field: "amount" | "repayLength" | "lateFee", min: number, max: number) => {
+    if (absent(field)) return;
     const number = value[field];
-    if (number === null || number === undefined) continue;
-    const { min, max } = LIMITS[field];
     if (typeof number === "number" && Number.isInteger(number) && number >= min && number <= max) terms[field] = number;
     else unsure.add(field);
+  };
+  integer("amount", LIMITS.amount.min, LIMITS.amount.max);
+  integer("repayLength", 1, 3_650);
+  integer("lateFee", LIMITS.lateFee.min, LIMITS.lateFee.max);
+  if (!absent("ratePercent")) {
+    const rate = value.ratePercent;
+    if (typeof rate === "number" && Number.isFinite(rate) && rate >= 0 && rate <= 100) terms.ratePercent = Math.round(rate * 100) / 100;
+    else unsure.add("ratePercent");
   }
+  const choice = <T extends string>(field: "rateUnit" | "repayUnit" | "frequency", allowed: readonly T[]): T | undefined => {
+    if (absent(field)) return undefined;
+    if (allowed.includes(value[field] as T)) return value[field] as T;
+    unsure.add(field);
+    return undefined;
+  };
+  const rateUnit = choice("rateUnit", RATE_UNITS);
+  if (rateUnit) terms.rateUnit = rateUnit;
+  const repayUnit = choice("repayUnit", REPAY_UNITS);
+  if (repayUnit) terms.repayUnit = repayUnit;
+  const frequency = choice("frequency", FREQUENCIES);
+  if (frequency) terms.frequency = frequency;
   if (typeof value.firstDueDate === "string") {
     if (dayFromIsoDate(value.firstDueDate) !== null) terms.firstDueDate = value.firstDueDate;
     else unsure.add("firstDueDate");
   }
-  return { terms, unsure: TERMS_FIELDS.filter((field) => unsure.has(field)) };
+  return { terms, unsure: FORM_FIELDS.filter((field) => unsure.has(field)) };
 }
 
 function isTimeout(error: unknown): boolean {
