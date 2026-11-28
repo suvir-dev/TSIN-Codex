@@ -158,6 +158,7 @@ let celebrationSession: AudioSessionApi | null = null;
 let celebrationOriginalSessionType: string | null = null;
 let sessionRestoreTimer: ReturnType<typeof setTimeout> | undefined;
 let hapticSwitch: HTMLInputElement | null = null;
+let hapticLabel: HTMLLabelElement | null = null;
 
 function currentAudioSession(): AudioSessionApi | undefined {
   if (typeof navigator === "undefined") return undefined;
@@ -196,22 +197,23 @@ function startPlaybackSession(): void {
 export function hapticTap(): void {
   try {
     if (typeof document === "undefined" || !document.body) return;
-    if (!hapticSwitch) {
+    if (!hapticSwitch || !hapticLabel?.isConnected) {
+      hapticLabel = document.createElement("label");
+      hapticLabel.setAttribute("aria-hidden", "true");
+      hapticLabel.style.position = "fixed";
+      hapticLabel.style.left = "-100vw";
+      hapticLabel.style.width = "1px";
+      hapticLabel.style.height = "1px";
+      hapticLabel.style.opacity = "0";
       hapticSwitch = document.createElement("input");
       hapticSwitch.type = "checkbox";
       hapticSwitch.setAttribute("switch", "");
       hapticSwitch.setAttribute("aria-hidden", "true");
       hapticSwitch.tabIndex = -1;
-      hapticSwitch.style.position = "fixed";
-      hapticSwitch.style.left = "-100vw";
-      hapticSwitch.style.width = "1px";
-      hapticSwitch.style.height = "1px";
-      hapticSwitch.style.opacity = "0";
-      hapticSwitch.style.pointerEvents = "none";
-      document.body.append(hapticSwitch);
+      hapticLabel.append(hapticSwitch);
+      document.body.append(hapticLabel);
     }
-    hapticSwitch.checked = !hapticSwitch.checked;
-    hapticSwitch.dispatchEvent(new Event("change", { bubbles: true }));
+    hapticLabel.click();
   } catch {
     // This is a best-effort iPhone enhancement; the visible confirmation is separate.
   }

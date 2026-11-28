@@ -150,13 +150,20 @@ describe("device feedback", () => {
     expect(audioSession.type).toBe("auto");
   });
 
-  it("toggles the hidden switch input for the optional iPhone haptic", () => {
+  it("clicks the hidden switch label for the optional iPhone haptic", () => {
     hapticTap();
     const input = document.querySelector<HTMLInputElement>('input[type="checkbox"][switch]');
     expect(input).not.toBeNull();
     expect(input?.getAttribute("aria-hidden")).toBe("true");
+    expect(input?.tabIndex).toBe(-1);
+    const label = input!.closest("label")!;
+    expect(label.isConnected).toBe(true);
+    expect(label.style.display).not.toBe("none");
+    expect(label.style.pointerEvents).not.toBe("none");
     const wasChecked = input!.checked;
+    const labelClick = vi.spyOn(label, "click");
     hapticTap();
+    expect(labelClick).toHaveBeenCalledOnce();
     expect(input!.checked).toBe(!wasChecked);
   });
 
