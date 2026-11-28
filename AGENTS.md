@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build a small, browser-based application that sends short text messages between nearby devices using high-frequency sound. Keep the first version easy to run and test.
+Build a small, browser-based application that sends short messages between nearby devices using sound, and use it to make informal loans between people clear and tamper-proof: the lender's phone chirps the loan terms, both phones sign, and each keeps a record anyone can check. Keep it easy to run and test.
 
 ## Product expectations
 
@@ -10,7 +10,12 @@ Build a small, browser-based application that sends short text messages between 
 - Make acoustic transmission an explicit user action. Explain when microphone access is needed and handle denied permissions or unsupported audio hardware gracefully.
 - Include a deterministic simulated audio/channel path so encoding and decoding can be exercised without microphones, speakers, or a second device.
 - Document a real-device test using two browser sessions or devices. Browser and speaker frequency response varies, so don't assume every device can transmit or receive the same frequencies.
-- Keep the initial scope to short text messages. Don't add accounts, cloud relays, or unrelated features unless requested.
+- Product scope:
+  - short text messages, and the loan agreement flow: terms, a match code, two Ed25519 signatures, and a signed record that can be exported and checked (see `docs/agreement.md`)
+  - one server endpoint, `POST /api/extract-terms`, which uses OpenAI's API to fill in the terms form from the lender's typed or spoken description
+- The AI only fills in the form. The lender checks and confirms before anything is sent, and the form must always work by hand without the AI.
+- The OpenAI API key stays on the server (`.env.local` or the host's environment variables). Never send it to the browser, log it, or commit it.
+- Agreeing must work without a network connection. Don't add accounts, cloud relays, or unrelated features unless requested.
 
 ## Engineering guidance
 

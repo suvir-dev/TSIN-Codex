@@ -43,6 +43,19 @@ On top of those, you control two sliders:
 
 The simulator checks the protocol and decoder; it can't show how a particular speaker and microphone behave.
 
+## Two-phone agreement check
+
+1. Open the app over HTTPS on both phones: https://tsin-codex.vercel.app, or `npm run dev:https` (see the README). Turn the volume up, and keep both phones on the default **Audible** band.
+2. **Lender:** tap **Lend money**. Fill in the form, or describe the deal and let the AI fill it in; check every field. Hold **Send to borrower**.
+3. **Borrower:** tap **Receive an agreement**, then **Start listening**, before the lender sends. Hold the phones about 30–50 cm apart.
+4. Check that both phones show the same match code. On the borrower's phone, read the agreement and the red flags, then hold **Sign**.
+5. Both phones should show **Agreed**, with the same key labels (lender and borrower). Export the record on one phone, open **Check a record**, and check it. Change one character of the record and check it again: it must fail.
+6. Note both phone models, the browsers and versions, the distance, the number of tries, and anything that went wrong. Add them to the real-phone section of [agreement.md](agreement.md).
+
+If a step stalls, the listening phone shows what it heard: too faint, a missed start, not Chirp, and so on. **Send again** re-chirps the last message and is always safe.
+
+To try the exchange without a second phone, use **Simulate agreement on this phone**.
+
 ## Two-laptop acoustic check
 
 1. On each laptop, pull the latest code and start the app:
