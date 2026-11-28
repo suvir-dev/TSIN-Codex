@@ -4,6 +4,7 @@
  * form; the lender still checks every field and confirms before anything is
  * sent. Owner: lead.
  */
+import { getLang, tr } from "./lang";
 import { dayFromIsoDate } from "./types";
 import type { Frequency, RateUnit, RepayUnit, ScheduleField, ScheduleInput } from "./schedule";
 import type { Bilingual, TermsField, TermsInput } from "./types";
@@ -68,16 +69,12 @@ export async function requestTerms(body: object, fetcher: typeof fetch = fetch):
   }
 }
 
+/** Text in the chosen language. */
 function bi(text: Bilingual, tag = "p", className = ""): HTMLElement {
   const element = document.createElement(tag);
   element.className = `bi ${className}`.trim();
-  const th = document.createElement("span");
-  th.lang = "th";
-  th.textContent = text.th;
-  const en = document.createElement("span");
-  en.lang = "en";
-  en.textContent = text.en;
-  element.append(th, en);
+  element.lang = getLang();
+  element.textContent = tr(text);
   return element;
 }
 
@@ -106,29 +103,40 @@ export function mountAiPanel(container: HTMLElement, fill: FillTerms): { destroy
   textarea.rows = 3;
   textarea.maxLength = 2_000;
   textarea.placeholder = "สมชายให้สมหญิงยืม 5,000 บาท ผ่อน 3 งวด งวดละ 1,800 ทุกเดือน เริ่ม 5 ธันวาคม";
-  textarea.setAttribute("aria-label", "Describe the loan in Thai or English · เล่ารายละเอียดเงินกู้");
+  textarea.placeholder = tr({
+    th: "เช่น สมชายให้มาลียืม 5,000 บาท ดอก 2% ต่อเดือน ผ่อนทุกสัปดาห์ 10 สัปดาห์",
+    en: "e.g. Somchai lends Malee 5,000 baht at 2% a month, paid weekly for 10 weeks",
+  });
+  textarea.setAttribute("aria-label", tr({ th: "พิมพ์รายละเอียดเงินกู้", en: "Type the loan details" }));
   const fillButton = document.createElement("button");
   fillButton.type = "button";
   fillButton.className = "button";
-  fillButton.append(bi({ th: "กรอกแบบฟอร์มให้", en: "Fill the form" }, "span"));
+  fillButton.append(bi({ th: "กรอกแบบฟอร์มให้", en: "Fill in the form" }, "span"));
   const talkButton = document.createElement("button");
   talkButton.type = "button";
-  talkButton.className = "button talk-button";
-  talkButton.append(bi({ th: "กดค้างเพื่อพูด", en: "Hold to talk" }, "span"));
+  talkButton.className = "talk-button";
+  talkButton.append(
+    Object.assign(document.createElement("span"), { className: "talk-icon", textContent: "🎤", ariaHidden: "true" }),
+    bi({ th: "กดค้างไว้แล้วพูดรายละเอียด", en: "Hold and say the deal" }, "span", "talk-label"),
+  );
+  const typeToggle = document.createElement("details");
+  typeToggle.className = "ai-type";
+  const typeSummary = document.createElement("summary");
+  typeSummary.textContent = tr({ th: "หรือพิมพ์แทน", en: "Or type it instead" });
   const status = document.createElement("p");
   status.className = "ai-status";
   status.setAttribute("aria-live", "polite");
   const transcript = document.createElement("p");
   transcript.className = "ai-transcript";
+  typeToggle.append(typeSummary, textarea, fillButton);
   panel.append(
-    bi({ th: "พิมพ์หรือพูดรายละเอียด แล้ว AI จะช่วยกรอกแบบฟอร์ม", en: "Type or say the deal, and the AI fills in the form for you to check." }, "p", "ai-intro"),
-    textarea,
-    Object.assign(document.createElement("div"), { className: "ai-actions" }),
+    bi({ th: "พูดรายละเอียดเงินกู้ แล้วระบบจะช่วยกรอกให้ คุณตรวจสอบได้ทุกช่อง", en: "Say the loan details and they're filled in for you. You can check every field." }, "p", "ai-intro"),
+    talkButton,
+    typeToggle,
     status,
     transcript,
-    bi({ th: "ข้อความหรือเสียงที่บันทึกจะถูกส่งไปยัง OpenAI เพื่อกรอกแบบฟอร์มเท่านั้น", en: "Your words or recording are sent to OpenAI's API only to fill in the form." }, "p", "ai-privacy"),
+    bi({ th: "เสียงหรือข้อความจะถูกส่งไปยัง OpenAI เพื่อช่วยกรอกแบบฟอร์มเท่านั้น", en: "Your recording or text is sent to OpenAI only to fill in the form." }, "p", "ai-privacy"),
   );
-  panel.querySelector(".ai-actions")!.append(fillButton, talkButton);
   container.replaceChildren(panel);
 
   let busy = false;
@@ -146,7 +154,7 @@ export function mountAiPanel(container: HTMLElement, fill: FillTerms): { destroy
     busy = false;
     fillButton.disabled = false;
     talkButton.disabled = !canRecord;
-    if (answer.transcript) transcript.replaceChildren(bi({ th: `ที่ได้ยิน: ${answer.transcript}`, en: "What the AI heard (above). Check every field below." }, "span"));
+    if (answer.transcript) transcript.replaceChildren(bi({ th: `ที่ได้ยิน: “${answer.transcript}”`, en: `Heard: “${answer.transcript}”` }, "span"));
     if (answer.error) {
       setStatus(answer.error.message, true);
       return;
@@ -176,7 +184,8 @@ export function mountAiPanel(container: HTMLElement, fill: FillTerms): { destroy
   const canRecord = !!mimeType && !!navigator.mediaDevices?.getUserMedia;
   if (!canRecord) {
     talkButton.disabled = true;
-    talkButton.title = "Recording isn't available in this browser. Type the deal instead.";
+    talkButton.title = tr({ th: "เบราว์เซอร์นี้บันทึกเสียงไม่ได้ พิมพ์แทนได้", en: "This browser can't record. Type the deal instead." });
+    typeToggle.open = true;
   }
   let recorder: MediaRecorder | null = null;
   let stream: MediaStream | null = null;

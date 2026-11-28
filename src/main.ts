@@ -10,6 +10,7 @@ import type {
 import { describeHearing, describeUndecoded } from "./app/feedback";
 import { mountAgreementApp } from "./agreement/controller";
 import { mountAiPanel } from "./agreement/ai";
+import { getLang } from "./agreement/lang";
 import { describeBand, send, sendBytes, simulate, startReceive, stopReceive } from "./lib/audio";
 import type { SampleImpairments } from "./lib/channel";
 import { AUDIBLE_BAND_START_HZ, MAX_BAND_START_HZ, ULTRASOUND_BAND_START_HZ, bandRange } from "./lib/wave";
@@ -439,6 +440,8 @@ export function mountApp(root: HTMLElement, port?: ChirpPort): SoundTestHandle {
     },
   };
 }
+
+document.documentElement.lang = getLang();
 
 const appRoot = requiredElement<HTMLElement>("#app");
 

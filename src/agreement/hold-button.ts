@@ -3,6 +3,7 @@
  * by an accidental tap. Works with touch, mouse, and the keyboard (hold Space
  * or Enter). Owner: lead.
  */
+import { getLang, tr } from "./lang";
 import type { Bilingual } from "./types";
 
 export const HOLD_MS = 1_500;
@@ -41,7 +42,7 @@ export function createHoldButton(options: HoldButtonOptions): HoldButton {
   button.innerHTML = `<span class="hold-fill" aria-hidden="true"></span><span class="hold-label"></span><span class="hold-hint" id="${hintId}"></span>`;
   const label = button.querySelector<HTMLElement>(".hold-label")!;
   const hint = button.querySelector<HTMLElement>(".hold-hint")!;
-  hint.innerHTML = `<span lang="th">กดค้างไว้ ${holdMs / 1000} วินาที</span> · <span lang="en">Hold for ${holdMs / 1000} s</span>`;
+  hint.textContent = tr({ th: `กดค้างไว้ ${holdMs / 1000} วินาที`, en: `Press and hold for ${holdMs / 1000} seconds` });
 
   let timer: number | undefined;
   let confirmedAt = 0;
@@ -98,14 +99,8 @@ export function createHoldButton(options: HoldButtonOptions): HoldButton {
   button.addEventListener("click", (event) => event.preventDefault());
 
   const setLabel = (text: Bilingual) => {
-    label.innerHTML = "";
-    const th = document.createElement("span");
-    th.lang = "th";
-    th.textContent = text.th;
-    const en = document.createElement("span");
-    en.lang = "en";
-    en.textContent = text.en;
-    label.append(th, en);
+    label.lang = getLang();
+    label.textContent = tr(text);
   };
   setLabel(options.label);
 
