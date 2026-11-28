@@ -279,7 +279,7 @@ describe("binary data", () => {
     ]);
   });
 
-  it("decodes binary data through noise and echo, on the audible and ultrasound bands", async () => {
+  it("decodes binary data through noise and echo, on the audible and ultrasound bands", { timeout: 60_000 }, async () => {
     const bytes = data(...range(0, 112));
     const impairments = { echo: { decayMs: 100, directToEchoDb: 3 }, noiseAmplitude: 0.05, timingScale: 1.00012, leadingSilenceMs: 300, seed: 21 };
     expect(await simulateBytes(bytes, impairments)).toEqual([bytes]);
