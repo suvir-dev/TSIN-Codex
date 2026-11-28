@@ -128,9 +128,10 @@ Rules:
 
 ## Sound on phones
 
-- **Half-duplex.** A phone stops listening while it chirps, then listens again.
-  - Sometimes restarting the microphone is slow (likely a permission prompt) or fails, as can happen on iPhones. From then on the phone keeps the microphone open while it chirps, and relies on the handshake ignoring its own messages. **Tap to keep listening** appears if the microphone needs a tap to restart.
-  - iPhones may route sound to the quieter earpiece while the microphone is open. If an iPhone's chirps don't reach the other phone, move the phones closer and turn the volume up.
+- **Half-duplex.** A phone closes the microphone before it chirps, waits a moment, chirps, then listens again.
+  - Phones play sound quietly, or through the earpiece, while the microphone is open, so a phone never chirps with its microphone open unless it has to.
+  - The one exception: if restarting the microphone after a chirp brings up the permission prompt again, which some iPhones do, the phone keeps the microphone open for the rest of that visit and relies on the handshake ignoring its own messages. The first start doesn't count, because it always prompts. The choice isn't remembered between visits.
+  - The microphone's audio context is started by a tap (**Start listening**, **Send to borrower**, **Sign**) and kept running, so listening again after a chirp needs no extra tap. If a phone still needs one, **Tap to keep listening** appears.
 - **Playback.** Phones only let audio start after a tap. Chirp unlocks one audio context when **Send to borrower** or **Sign** is pressed, and reuses it for automatic replies. If playback is still blocked, **Tap to send** appears.
 - **The microphone.** It's used only while an agreement screen is listening. The borrower's screen explains why before asking for it. Audio is processed on the phone and never uploaded.
 - **Band.** Both phones must use the same band. It's set in the **Sound test** section, and the default audible band is the most reliable.

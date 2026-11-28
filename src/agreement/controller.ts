@@ -11,7 +11,7 @@
 import "./controller.css";
 import type { ChirpPort, ReceiverSignal, SoundSettings } from "../app/contracts";
 import { describeHearing, describeUndecoded } from "../app/feedback";
-import { describeBand, unlockPlayback } from "../lib/audio";
+import { describeBand, unlockAudio } from "../lib/audio";
 import { exportRecord, keyLabel, loadOrCreateKeyPair, matchCode, newAgreementId } from "./crypto";
 import { keepScreenOn, playSound, speak, stopSpeaking, vibrate } from "./feedback";
 import type { FeedbackEvent } from "./feedback";
@@ -41,8 +41,12 @@ export interface AgreementAppOptions {
 
 type View = "home" | "lend" | "receive" | "record" | "history" | "check" | "simulate";
 
-const KEEP_MIC_KEY = "chirp.keepMicOpen";
-const SLOW_MIC_MS = 1_500;
+/** An earlier version remembered "keep the mic open" across visits; it's now per visit only. */
+const OLD_KEEP_MIC_KEY = "chirp.keepMicOpen";
+/** A restart after chirping that takes this long probably showed a permission prompt again. */
+const SLOW_RESTART_MS = 1_500;
+/** Pause after closing the microphone so the phone moves audio back to the loudspeaker. */
+const MIC_RELEASE_MS = 350;
 
 /* ---------- small DOM helpers ---------- */
 
@@ -73,7 +77,7 @@ function omit(attrs: Record<string, string>, key: string): Record<string, string
 function button(text: Bilingual, onClick: () => void, className = "button"): HTMLButtonElement {
   const element = bi(text, "button", { class: className, type: "button" }) as HTMLButtonElement;
   element.addEventListener("click", () => {
-    unlockPlayback();
+    unlockAudio();
     onClick();
   });
   return element;
@@ -118,7 +122,15 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
   let handshake: HandshakeState | null = null;
   let listening = false;
   let micBusy = false;
-  let keepMicOpen = readKeepMicOpen();
+  // Keep the mic open while chirping only if restarting it re-prompts. Chirping
+  // with the mic open is quiet on phones (call-style audio, or the earpiece), so
+  // this is a last resort, decided per visit.
+  let keepMicOpen = false;
+  try {
+    localStorage.removeItem(OLD_KEEP_MIC_KEY);
+  } catch {
+    /* Nothing to clean up. */
+  }
   let sending = false;
   let sendQueue: Promise<void> = Promise.resolve();
   let notice: Bilingual | null = null;
@@ -145,7 +157,8 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     return options.soundSettings();
   }
 
-  async function startListening(): Promise<boolean> {
+  /** `restart` is true when listening again right after this phone chirped. */
+  async function startListening(restart = false): Promise<boolean> {
     if (listening || micBusy) return listening;
     micBusy = true;
     tapToListen = false;
@@ -170,9 +183,10 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
       );
       listening = true;
       error = null;
-      if (performance.now() - started > SLOW_MIC_MS && !keepMicOpen) {
-        // Probably a permission prompt: don't make the person answer it again after every chirp.
-        setKeepMicOpen(true);
+      if (restart && performance.now() - started > SLOW_RESTART_MS) {
+        // Restarting showed a permission prompt again: don't ask after every chirp.
+        // (The first start always prompts, so only restarts count.)
+        keepMicOpen = true;
       }
     } catch (failure) {
       listening = false;
@@ -194,15 +208,6 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     await port.stopReceive().catch(() => undefined);
   }
 
-  function setKeepMicOpen(value: boolean): void {
-    keepMicOpen = value;
-    try {
-      localStorage.setItem(KEEP_MIC_KEY, value ? "1" : "0");
-    } catch {
-      /* Not remembered; fine. */
-    }
-  }
-
   /** Chirps one message, in order with any others. */
   function chirp(bytes: Uint8Array): Promise<void> {
     sendQueue = sendQueue.then(() => chirpNow(bytes)).catch(() => undefined);
@@ -212,7 +217,11 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
   async function chirpNow(bytes: Uint8Array): Promise<void> {
     if (import.meta.env.DEV) debugLastSent = bytes;
     const resume = listening && !keepMicOpen;
-    if (resume) await stopListening();
+    if (resume) {
+      await stopListening();
+      await new Promise((resolve) => window.setTimeout(resolve, MIC_RELEASE_MS));
+    }
+    if (import.meta.env.DEV) debugMicOpenDuringSend = listening;
     sending = true;
     tapToSend = null;
     update();
@@ -230,9 +239,9 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
       update();
     }
     if (resume && wantsMicrophone()) {
-      const ok = await startListening();
+      const ok = await startListening(true);
       if (!ok) {
-        setKeepMicOpen(true);
+        // Needs a tap to restart (some phones); never fall back to chirping with the mic open.
         tapToListen = true;
         update();
       }
@@ -314,7 +323,13 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     }
     form.setDisabled(true);
     // Listen for the borrower's signature once the terms have been chirped.
-    void sendQueue.then(() => (wantsMicrophone() ? startListening() : false));
+    void sendQueue.then(async () => {
+      if (!wantsMicrophone() || listening) return;
+      if (!(await startListening())) {
+        tapToListen = true;
+        update();
+      }
+    });
   }
 
   function leave(): void {
@@ -429,7 +444,7 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     const summary = h("p", { class: "loan-summary", "data-slot": "summary" });
     sendHold = createHoldButton({
       label: T.sendToBorrower,
-      onPress: () => unlockPlayback(),
+      onPress: () => unlockAudio(),
       onConfirm: () => sendTerms(),
     });
     sendHold.setDisabled(true);
@@ -509,7 +524,7 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
         h("p", { class: "mic-note" }, bi({ th: "ลงนามเมื่อคุณเข้าใจและยอมรับเงื่อนไขทั้งหมดแล้วเท่านั้น", en: "Sign only if you understand and accept all of the terms." })),
         createHoldButton({
           label: T.sign,
-          onPress: () => unlockPlayback(),
+          onPress: () => unlockAudio(),
           onConfirm: () => {
             if (handshake) apply(step(handshake, { type: "sign" }));
           },
@@ -709,7 +724,7 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
       }
       if (tapToListen) actions.append(button({ th: "แตะเพื่อฟังต่อ", en: "Tap to keep listening" }, () => void startListening(), "button primary"));
       if ((phase === "terms-sent" || phase === "waiting-for-lender") && !sending && state.lastSent) {
-        actions.append(button(T.sendAgain, () => apply(step(state, { type: "send-again" }))));
+        actions.append(button(T.sendAgain, () => apply(step(requireHandshake(), { type: "send-again" }))));
       }
       if (phase !== "agreed" && phase !== "mismatch" && (phase !== "waiting-for-terms" || listening)) {
         actions.append(button(T.startOver, () => go(view), "link-button"));
@@ -748,9 +763,12 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
   // Dev server only (removed from production builds): lets automated browser
   // tests read the last chirped message and inject one as if it were heard.
   let debugLastSent: Uint8Array | null = null;
+  let debugMicOpenDuringSend: boolean | null = null;
   if (import.meta.env.DEV) {
     (globalThis as { chirpDebug?: unknown }).chirpDebug = {
       lastSent: () => (debugLastSent ? Array.from(debugLastSent, (b) => b.toString(16).padStart(2, "0")).join("") : null),
+      micOpenDuringLastSend: () => debugMicOpenDuringSend,
+      keepMicOpen: () => keepMicOpen,
       hear: (hex: string) => {
         if (handshake) apply(step(handshake, { type: "heard", bytes: Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16)) }));
       },
@@ -764,12 +782,4 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
       root.replaceChildren();
     },
   };
-}
-
-function readKeepMicOpen(): boolean {
-  try {
-    return localStorage.getItem(KEEP_MIC_KEY) === "1";
-  } catch {
-    return false;
-  }
 }
