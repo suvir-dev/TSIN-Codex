@@ -4,10 +4,12 @@
  */
 import QRCode from "qrcode";
 import "./export.css";
-import { exportRecord, keyLabel, matchCode, verifySignedAgreement } from "./crypto";
-import { renderAgreement, formatBaht } from "./render";
-import { findRedFlags, formatRate, yearlyInterestRate } from "./red-flags";
-import { dueDays, isoDateFromDay, toHex, totalRepaid } from "./types";
+import { exportRecord, matchCode, verifySignedAgreement } from "./crypto";
+import { renderAgreement, formatBaht, formatDate } from "./render";
+import { findRedFlags, formatRate } from "./red-flags";
+import { agreementSummary } from "./summary";
+import { buildTerms, interestFromTerms, toScheduleInput } from "./schedule";
+import { dayFromUnixSeconds, dueDays, isoDateFromDay, totalRepaid } from "./types";
 import type { SignedAgreement } from "./types";
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -34,39 +36,92 @@ function button(th: string, en: string, className = "export-button"): HTMLButton
   return node;
 }
 
-/** File for "Download record": readable fields plus the CHIRP1 string, as JSON. */
+function filenameSafeName(name: string): string {
+  const safe = name.normalize("NFC").trim()
+    .replace(/[^\p{L}\p{M}\p{N} _-]/gu, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+  return safe || "borrower";
+}
+
+function thailandTimestamp(seconds: number): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Bangkok",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(seconds * 1_000));
+  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${Number(value("day"))} ${value("month")} ${value("year")}, ${value("hour")}:${value("minute")} Thailand time`;
+}
+
+function signedPayments(terms: SignedAgreement["terms"]): Array<{ number: number; dueDate: string; dueDateThai: string; amount: string }> {
+  // Rebuild when the current schedule model represents this record exactly; keep
+  // the signed fields as the source of truth for older or unusual intervals.
+  try {
+    const built = buildTerms(toScheduleInput(terms));
+    if ("terms" in built) {
+      const rebuilt = built.terms;
+      const sameSchedule = rebuilt.amount === terms.amount
+        && rebuilt.instalments === terms.instalments
+        && rebuilt.perInstalment === terms.perInstalment
+        && rebuilt.daysBetween === terms.daysBetween
+        && rebuilt.firstDueDate === terms.firstDueDate
+        && rebuilt.lateFee === terms.lateFee;
+      if (sameSchedule) {
+        return built.breakdown.payments.map((payment) => ({
+          number: payment.number,
+          dueDate: isoDateFromDay(payment.dueDate),
+          dueDateThai: formatDate(payment.dueDate, "th"),
+          amount: formatBaht(payment.amount),
+        }));
+      }
+    }
+  } catch {
+    // Older records may not map to the current schedule form's choices.
+  }
+  return dueDays(terms).map((dueDate, index) => ({
+    number: index + 1,
+    dueDate: isoDateFromDay(dueDate),
+    dueDateThai: formatDate(dueDate, "th"),
+    amount: formatBaht(terms.perInstalment),
+  }));
+}
+
+/** File for "Download record": readable signed terms plus the original record. */
 export function recordFile(agreement: SignedAgreement): { name: string; json: string } {
   const terms = agreement.terms;
   const record = exportRecord(agreement);
   const total = totalRepaid(terms);
-  const rate = yearlyInterestRate(terms);
-  const id = toHex(terms.agreementId);
+  const interest = interestFromTerms(terms);
   const readable = {
-    format: "CHIRP1",
-    agreementId: id,
-    createdAt: new Date(terms.createdAt * 1_000).toISOString(),
-    lenderName: terms.lenderName,
-    borrowerName: terms.borrowerName,
-    amount: terms.amount,
-    amountBaht: formatBaht(terms.amount),
-    instalments: terms.instalments,
-    perInstalment: terms.perInstalment,
-    perInstalmentBaht: formatBaht(terms.perInstalment),
-    daysBetween: terms.daysBetween,
-    firstDueDate: isoDateFromDay(terms.firstDueDate),
-    dueDates: dueDays(terms).map(isoDateFromDay),
-    totalRepaid: total,
-    totalRepaidBaht: formatBaht(total),
-    yearlyInterestRate: rate,
-    yearlyInterestRateFormatted: formatRate(rate),
-    lateFee: terms.lateFee,
-    lateFeeBaht: formatBaht(terms.lateFee),
+    document: "สัญญากู้ยืมเงิน Chirp / Chirp loan agreement",
+    status: "ลงนามแล้วทั้งสองฝ่าย / Signed by both people",
+    summary: agreementSummary(terms),
+    lender: terms.lenderName,
+    borrower: terms.borrowerName,
+    amountLent: formatBaht(terms.amount),
+    totalInterest: formatBaht(interest.totalInterest),
+    totalToRepay: formatBaht(total),
+    realYearlyCost: `about ${formatRate(interest.realYearlyRate)} a year`,
+    lateFee: terms.lateFee === 0 ? "None" : `${formatBaht(terms.lateFee)} per late payment`,
+    payments: signedPayments(terms),
     matchCode: matchCode(agreement.termsBytes),
-    lenderKeyLabel: keyLabel(agreement.lenderKey),
-    borrowerKeyLabel: keyLabel(agreement.borrowerKey),
+    signedAt: thailandTimestamp(terms.createdAt),
+    howToCheck: {
+      th: "เปิด Chirp → ตรวจสอบบันทึก → เลือกไฟล์นี้ อย่าแก้บรรทัดบันทึกด้านล่าง การเปลี่ยนแปลงจะทำให้ตรวจไม่ผ่าน",
+      en: "Open Chirp → Check a record → choose this file. Don't edit the record line below; any change makes the check fail.",
+    },
+    fileVersion: 2,
     record,
   };
-  return { name: `chirp-agreement-${id}.json`, json: JSON.stringify(readable, null, 2) };
+  const date = isoDateFromDay(dayFromUnixSeconds(terms.createdAt));
+  const borrower = filenameSafeName(terms.borrowerName);
+  return { name: `chirp-agreement-${date}-${borrower}.json`, json: JSON.stringify(readable, null, 2) };
 }
 
 /** Finds a CHIRP1 record in pasted text or in a downloaded record file's contents. */
@@ -140,56 +195,102 @@ export function mountRecordChecker(container: HTMLElement): { destroy(): void } 
   const root = element("section", "agreement-checker");
   const heading = element("h3");
   heading.append(bilingualText("ตรวจสอบบันทึกสัญญา", "Check an agreement record"));
+  const chooseFile = button("เลือกไฟล์", "Choose a file", "export-button export-button--primary agreement-checker__choose");
+  chooseFile.setAttribute("aria-label", "เลือกไฟล์ / Choose a file");
   const textarea = element("textarea", "agreement-checker__input");
   textarea.rows = 5;
-  textarea.setAttribute("aria-label", "Paste a CHIRP1 agreement record");
-  textarea.placeholder = "CHIRP1:…";
+  textarea.setAttribute("aria-label", "วางข้อความจากบันทึก / Paste text from a record");
+  textarea.placeholder = "วางข้อความจากบันทึกที่นี่ / Paste text from a record here";
   const fileInput = element("input", "agreement-checker__file") as HTMLInputElement;
   fileInput.type = "file";
   fileInput.accept = ".json,.txt,application/json,text/plain";
-  fileInput.setAttribute("aria-label", "Open a record file");
-  const checkButton = button("ตรวจสอบบันทึก", "Check record", "export-button export-button--primary");
-  const status = element("div", "agreement-checker__status");
-  status.setAttribute("role", "status");
-  status.setAttribute("aria-live", "polite");
+  fileInput.setAttribute("aria-label", "เลือกไฟล์บันทึก / Choose a record file");
+  const pasteDetails = element("details", "agreement-checker__paste");
+  const pasteSummary = element("summary");
+  pasteSummary.append(bilingualText("หรือวางข้อความแทน", "Or paste the text instead"));
+  const checkButton = button("ตรวจสอบข้อความ", "Check pasted text", "export-button");
+  checkButton.hidden = true;
+  textarea.hidden = true;
+  pasteDetails.append(pasteSummary, textarea, checkButton);
   const result = element("div", "agreement-checker__result");
-  root.append(heading, textarea, fileInput, checkButton, status, result);
+  result.setAttribute("aria-live", "polite");
+  root.append(heading, chooseFile, fileInput, pasteDetails, result);
   container.replaceChildren(root);
   let destroyed = false;
+
+  const showFailure = (message?: { th: string; en: string }) => {
+    const card = element("article", "agreement-checker__card agreement-checker__card--failure");
+    card.setAttribute("role", "status");
+    card.append(bilingualText("บันทึกนี้ถูกแก้ไขหรือไม่ครบถ้วน", "This record was changed or is incomplete."));
+    if (message) {
+      const reason = element("p", "agreement-checker__reason");
+      reason.append(bilingualText(message.th, message.en));
+      card.append(reason);
+    } else {
+      const next = element("p", "agreement-checker__reason");
+      next.append(bilingualText("เลือกไฟล์เดิม หรือขอให้อีกฝ่ายส่งบันทึกให้อีกครั้ง", "Choose the original file or ask the other person to send the record again."));
+      card.append(next);
+    }
+    const identity = element("p", "agreement-checker__identity-note");
+    identity.append(bilingualText(
+      "การตรวจนี้ดูว่าบันทึกถูกแก้ไขหรือไม่ และลายเซ็นตรงกันหรือไม่ แต่ยืนยันตัวตนของผู้ลงนามไม่ได้",
+      "This check looks for changes and matching signatures. It does not prove who the people really are.",
+    ));
+    card.append(identity);
+    result.replaceChildren(card);
+  };
 
   const showResult = (input: string) => {
     if (destroyed) return;
     const record = findRecordText(input);
     if (!record) {
-      status.replaceChildren(bilingualText("ไม่พบบันทึก CHIRP1", "No CHIRP1 record was found."));
-      result.replaceChildren();
+      showFailure();
       return;
     }
     const verification = verifySignedAgreement(record);
     if (!verification.ok) {
-      status.replaceChildren(bilingualText(verification.th, verification.en));
-      result.replaceChildren();
+      showFailure(verification);
       return;
     }
-    const agreementText = renderAgreement(verification.agreement.terms, verification.matchCode);
+    const terms = verification.agreement.terms;
+    const summary = agreementSummary(terms);
+    const card = element("article", "agreement-checker__card agreement-checker__card--success");
+    card.setAttribute("role", "status");
+    card.append(bilingualText(
+      `บันทึกแท้และไม่ถูกแก้ไข ลงนามโดย ${terms.lenderName} และ ${terms.borrowerName}`,
+      `Genuine and unchanged, signed by ${terms.lenderName} and ${terms.borrowerName}`,
+    ));
+    const summaryBlock = element("p", "agreement-checker__summary");
+    summaryBlock.append(bilingualText(summary.th, summary.en));
+    card.append(summaryBlock);
+    const identity = element("p", "agreement-checker__identity-note");
+    identity.append(bilingualText(
+      "การตรวจนี้ดูว่าบันทึกถูกแก้ไขหรือไม่ และลายเซ็นตรงกันหรือไม่ แต่ยืนยันตัวตนของผู้ลงนามไม่ได้",
+      "This check looks for changes and matching signatures. It does not prove who the people really are.",
+    ));
+    card.append(identity);
     const warningList = element("ul", "agreement-checker__warnings");
-    for (const warning of findRedFlags(verification.agreement.terms, verification.agreement.terms.createdAt)) {
+    for (const warning of findRedFlags(terms, terms.createdAt)) {
       const item = element("li");
       item.append(bilingualText(warning.th, warning.en));
       warningList.append(item);
     }
-    const detail = element("div", "agreement-checker__details");
+    if (warningList.childElementCount) card.append(warningList);
+    const signedTerms = element("details", "agreement-checker__full-terms");
+    const signedTermsSummary = element("summary");
+    signedTermsSummary.append(bilingualText("ดูรายละเอียดสัญญา", "View agreement details"));
+    const agreementText = renderAgreement(terms, verification.matchCode);
     const thai = element("pre", undefined, agreementText.th);
     thai.lang = "th";
     const english = element("pre", undefined, agreementText.en);
     english.lang = "en";
-    detail.append(thai, english);
-    if (warningList.childElementCount) detail.append(warningList);
-    status.replaceChildren(bilingualText("ลายเซ็นทั้งสองถูกต้อง", "Both signatures valid"));
-    result.replaceChildren(detail);
+    signedTerms.append(signedTermsSummary, thai, english);
+    card.append(signedTerms);
+    result.replaceChildren(card);
   };
 
   const onCheck = () => showResult(textarea.value);
+  const onChooseFile = () => fileInput.click();
   const onFile = async () => {
     const file = fileInput.files?.[0];
     if (!file) return;
@@ -199,17 +300,23 @@ export function mountRecordChecker(container: HTMLElement): { destroy(): void } 
       textarea.value = text;
       showResult(text);
     } catch {
-      status.replaceChildren(bilingualText("เปิดไฟล์นี้ไม่ได้", "Could not read this file."));
-      result.replaceChildren();
+      showFailure({ th: "เปิดไฟล์นี้ไม่ได้ เลือกไฟล์อื่นหรือลองอีกครั้ง", en: "This file could not be opened. Choose another file or try again." });
     }
   };
+  chooseFile.addEventListener("click", onChooseFile);
   checkButton.addEventListener("click", onCheck);
-  fileInput.addEventListener("change", () => { void onFile(); });
+  fileInput.addEventListener("change", onFile);
+  pasteDetails.addEventListener("toggle", () => {
+    textarea.hidden = !pasteDetails.open;
+    checkButton.hidden = !pasteDetails.open;
+  });
 
   return {
     destroy() {
       destroyed = true;
+      chooseFile.removeEventListener("click", onChooseFile);
       checkButton.removeEventListener("click", onCheck);
+      fileInput.removeEventListener("change", onFile);
       container.replaceChildren();
     },
   };
