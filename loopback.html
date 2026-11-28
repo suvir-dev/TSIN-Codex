@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chirp loopback test</title>
+    <style>
+      body { font: 14px/1.5 system-ui, sans-serif; margin: 2rem; max-width: 760px; }
+      button { font: inherit; padding: 0.6rem 1rem; }
+      pre { background: #f3f4f6; padding: 1rem; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <h1>Chirp loopback test (development only)</h1>
+    <p>
+      Plays test sounds through this device's speaker while recording its microphone, then saves both
+      recordings to <code>captures/</code> for offline analysis. Expect loud high-pitched tones.
+    </p>
+    <button id="run" type="button">Run loopback test</button>
+    <pre id="log">Idle.</pre>
+    <script type="module" src="/src/dev/loopback.ts"></script>
+  </body>
+</html>
