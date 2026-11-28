@@ -134,6 +134,50 @@ function closeContext(context: AudioContext): void {
   if (context.state !== "closed") void context.close().catch(() => undefined);
 }
 
+/**
+ * The microphone's audio context, kept running between listening sessions.
+ * Phones (iPhones especially) only start an audio context from a tap, so
+ * reusing the one started by "Start listening" lets the app listen again
+ * right after chirping, without another tap. Only the microphone itself is
+ * released between sessions, so the phone's speaker goes back to normal.
+ */
+let captureContext: AudioContext | null = null;
+const workletReady = new WeakSet<AudioContext>();
+
+function getCaptureContext(): AudioContext {
+  if (captureContext && captureContext.state !== "closed") return captureContext;
+  const AudioContextClass = getAudioContextConstructor();
+  // ggwave decodes at 48 kHz; ask the browser to capture at that rate.
+  try {
+    captureContext = new AudioContextClass({ sampleRate: GGWAVE_SAMPLE_RATE });
+  } catch {
+    captureContext = new AudioContextClass();
+  }
+  return captureContext;
+}
+
+/**
+ * Call from a tap: starts both audio contexts (speaker and microphone) while
+ * the phone allows it, so the app can chirp and listen later without a tap.
+ * Doesn't ask for the microphone; that happens when listening starts.
+ */
+export function unlockAudio(): void {
+  unlockPlayback();
+  try {
+    const context = getCaptureContext();
+    if (context.state !== "running") void context.resume().catch(() => undefined);
+  } catch {
+    /* No Web Audio: listening will report the problem. */
+  }
+}
+
+/** Keeps a healthy capture context for next time; drops one that failed to start. */
+function releaseCaptureContext(context: AudioContext, healthy: boolean): void {
+  if (healthy && context.state === "running") return;
+  if (captureContext === context) captureContext = null;
+  closeContext(context);
+}
+
 function browserError(error: unknown): { code: AudioIOErrorCode; message: string } {
   const name = typeof error === "object" && error !== null && "name" in error
     ? String((error as { name: unknown }).name)
@@ -343,13 +387,7 @@ export async function startReceive(
 
   let context: AudioContext;
   try {
-    const AudioContextClass = getAudioContextConstructor();
-    // ggwave decodes at 48 kHz; ask the browser to capture at that rate.
-    try {
-      context = new AudioContextClass({ sampleRate: GGWAVE_SAMPLE_RATE });
-    } catch {
-      context = new AudioContextClass();
-    }
+    context = getCaptureContext();
   } catch (error) {
     const result = browserError(error);
     notifyStatus(handlers, { state: "error", code: result.code, message: result.message });
@@ -373,7 +411,7 @@ export async function startReceive(
     pending.stream = stream;
     if (pendingStart !== pending || pending.cancelled) {
       stopTracks(stream);
-      closeContext(context);
+      releaseCaptureContext(context, true);
       return;
     }
 
@@ -389,11 +427,14 @@ export async function startReceive(
     if (!context.audioWorklet || typeof AudioWorkletNode === "undefined") {
       throw new AudioIOError("microphone-unsupported", "This browser does not support AudioWorklet microphone capture.");
     }
-    await context.audioWorklet.addModule(new URL("./pcm-capture-worklet.js", import.meta.url));
+    if (!workletReady.has(context)) {
+      await context.audioWorklet.addModule(new URL("./pcm-capture-worklet.js", import.meta.url));
+      workletReady.add(context);
+    }
     if (pendingStart !== pending || pending.cancelled) {
       receiver.close();
       stopTracks(stream);
-      closeContext(context);
+      releaseCaptureContext(context, true);
       return;
     }
 
@@ -456,7 +497,7 @@ export async function startReceive(
     if (pendingStart === pending) pendingStart = null;
     if (pending.cancelled) return;
     if (pending.stream) stopTracks(pending.stream);
-    closeContext(context);
+    releaseCaptureContext(context, false);
     const result = error instanceof AudioIOError || error instanceof ProtocolError
       ? { code: error.code, message: error.message }
       : browserError(error);
@@ -474,7 +515,7 @@ function finishCapture(session: CaptureSession): void {
   try { session.silentGain.disconnect(); } catch { /* already disconnected */ }
   stopTracks(session.stream);
   const sampleRate = session.context.sampleRate;
-  closeContext(session.context);
+  releaseCaptureContext(session.context, true);
 
   reportEvents(session, session.receiver.close());
   reportSignal(session, session.monitor.flush());
@@ -512,7 +553,7 @@ export function stopReceive(): void {
     pendingStart = null;
     pending.cancelled = true;
     if (pending.stream) stopTracks(pending.stream);
-    closeContext(pending.context);
+    releaseCaptureContext(pending.context, true);
     notifyStatus(pending.handlers, { state: "stopped", message: "Microphone startup was cancelled." });
   }
 }
