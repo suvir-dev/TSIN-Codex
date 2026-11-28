@@ -101,8 +101,8 @@ export function findRedFlags(terms: TermsInput, createdAt: number): RedFlag[] {
   if (rate > LEGAL_YEARLY_RATE_CAP + rateTolerance) {
     flags.push(redFlag(
       "interest-above-cap",
-      `อัตราดอกเบี้ยต่อปี ${rateText} สูงกว่าเพดาน 15.0%`,
-      `Yearly interest ${rateText} exceeds the 15.0% cap.`,
+      `อัตราดอกเบี้ยต่อปี ${rateText} สูงกว่าเพดานตามกฎหมาย 15% ต่อปีสำหรับการกู้ยืมระหว่างบุคคล (ประมวลกฎหมายแพ่งและพาณิชย์ มาตรา 654)`,
+      `Yearly interest ${rateText} is above the 15% legal cap for loans between individuals (Civil and Commercial Code s.654).`,
     ));
   }
 

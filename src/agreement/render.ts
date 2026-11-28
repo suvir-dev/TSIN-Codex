@@ -88,7 +88,7 @@ export function renderAgreement(terms: Terms, matchCode: string): RenderedAgreem
       scheduleEn,
       `Total repaid: ${total}`,
       `Yearly interest rate: ${rate}`,
-      `Late fee: ${lateFee ?? "None"}`,
+      `Late fee: ${lateFee === null ? "None" : `${lateFee} per late instalment`}`,
       `Match code: ${matchCode}`,
     ].join("\n"),
     th: [
@@ -102,7 +102,7 @@ export function renderAgreement(terms: Terms, matchCode: string): RenderedAgreem
       scheduleTh,
       `ยอดชำระรวม: ${total}`,
       `อัตราดอกเบี้ยต่อปี: ${rate}`,
-      `ค่าปรับล่าช้า: ${lateFee ?? "ไม่มี"}`,
+      `ค่าปรับล่าช้า: ${lateFee === null ? "ไม่มี" : `${lateFee} ต่องวดที่ชำระล่าช้า`}`,
       `รหัสตรวจสอบ: ${matchCode}`,
     ].join("\n"),
   };

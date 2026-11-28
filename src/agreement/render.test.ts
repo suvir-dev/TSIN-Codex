@@ -113,8 +113,8 @@ describe("renderAgreement", () => {
     expect(schedule).toEqual(expectedSchedule);
     expect(rendered.th).toContain("ผู้ให้กู้: สมชาย");
     expect(rendered.th).toContain("ผู้กู้: มะลิ");
-    expect(rendered.en).toContain("Late fee: ฿250");
-    expect(rendered.th).toContain("ค่าปรับล่าช้า: ฿250");
+    expect(rendered.en).toContain("Late fee: ฿250 per late instalment");
+    expect(rendered.th).toContain("ค่าปรับล่าช้า: ฿250 ต่องวดที่ชำระล่าช้า");
   });
 
   it("rejects malformed terms and match codes", () => {
