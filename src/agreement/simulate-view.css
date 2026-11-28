@@ -130,6 +130,10 @@
   background: var(--panel);
 }
 
+.practice-run__retry[hidden] {
+  display: none;
+}
+
 .practice-button {
   min-height: 3rem;
   padding: 0.6rem 1rem;
