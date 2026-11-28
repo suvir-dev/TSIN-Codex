@@ -19,6 +19,12 @@ export interface HoldButtonOptions {
   onConfirm(): void;
   /** Called the moment the hold starts (inside the press), e.g. to unlock audio. */
   onPress?(): void;
+  /**
+   * Called when the finger lifts (or the key is released) after a completed
+   * hold. This runs inside a real user event, which some phone features
+   * (like the iPhone haptic) need; the confirmation itself runs on a timer.
+   */
+  onRelease?(): void;
   holdMs?: number;
 }
 
@@ -38,6 +44,11 @@ export function createHoldButton(options: HoldButtonOptions): HoldButton {
   hint.innerHTML = `<span lang="th">กดค้างไว้ ${holdMs / 1000} วินาที</span> · <span lang="en">Hold for ${holdMs / 1000} s</span>`;
 
   let timer: number | undefined;
+  let confirmedAt = 0;
+  const release = () => {
+    if (confirmedAt && Date.now() - confirmedAt < 5_000) options.onRelease?.();
+    confirmedAt = 0;
+  };
   const cancel = () => {
     window.clearTimeout(timer);
     timer = undefined;
@@ -51,6 +62,7 @@ export function createHoldButton(options: HoldButtonOptions): HoldButton {
       timer = undefined;
       button.classList.remove("holding");
       button.classList.add("confirmed");
+      confirmedAt = Date.now();
       window.setTimeout(() => button.classList.remove("confirmed"), 600);
       options.onConfirm();
     }, holdMs);
@@ -65,6 +77,7 @@ export function createHoldButton(options: HoldButtonOptions): HoldButton {
     }
     start();
   });
+  button.addEventListener("pointerup", release);
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) button.addEventListener(type, cancel);
   button.addEventListener("keydown", (event) => {
     if ((event.key === " " || event.key === "Enter") && !event.repeat) {
@@ -73,7 +86,10 @@ export function createHoldButton(options: HoldButtonOptions): HoldButton {
     }
   });
   button.addEventListener("keyup", (event) => {
-    if (event.key === " " || event.key === "Enter") cancel();
+    if (event.key === " " || event.key === "Enter") {
+      release();
+      cancel();
+    }
   });
   button.addEventListener("blur", cancel);
   // A long press must not open the phone's context menu or select text.
