@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { keepScreenOn, playSound, speak, stopSpeaking, vibrate } from "./feedback";
+import { celebrate, hapticTap, keepScreenOn, playSound, speak, stopSpeaking, vibrate } from "./feedback";
 
 const originalSpeech = Object.getOwnPropertyDescriptor(window, "speechSynthesis");
 const originalWakeLock = Object.getOwnPropertyDescriptor(navigator, "wakeLock");
 const originalAudioContext = Object.getOwnPropertyDescriptor(window, "AudioContext");
+const originalVibrate = Object.getOwnPropertyDescriptor(navigator, "vibrate");
+const originalAudioSession = Object.getOwnPropertyDescriptor(navigator, "audioSession");
 
 function setProperty(target: object, key: string, value: unknown) {
   Object.defineProperty(target, key, { configurable: true, value });
@@ -16,6 +18,8 @@ afterEach(() => {
     [window, "speechSynthesis", originalSpeech],
     [navigator, "wakeLock", originalWakeLock],
     [window, "AudioContext", originalAudioContext],
+    [navigator, "vibrate", originalVibrate],
+    [navigator, "audioSession", originalAudioSession],
   ] as const) {
     if (descriptor) Object.defineProperty(target, key, descriptor);
     else Reflect.deleteProperty(target, key);
@@ -81,6 +85,88 @@ describe("speech feedback", () => {
 });
 
 describe("device feedback", () => {
+  it("plays a rising roughly one-second chime and uses a stronger success vibration", () => {
+    const frequencies: number[] = [];
+    const starts: number[] = [];
+    const stops: number[] = [];
+    class FakeAudioContext {
+      currentTime = 0;
+      state = "running";
+      destination = {};
+      createOscillator() {
+        return {
+          type: "",
+          frequency: { setValueAtTime: (frequency: number) => frequencies.push(frequency) },
+          connect: vi.fn(),
+          start: (time: number) => starts.push(time),
+          stop: (time: number) => stops.push(time),
+        };
+      }
+      createGain() {
+        return { gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() }, connect: vi.fn() };
+      }
+    }
+    const vibrateMock = vi.fn(() => true);
+    setProperty(window, "AudioContext", FakeAudioContext);
+    setProperty(navigator, "vibrate", vibrateMock);
+
+    celebrate();
+    expect(frequencies).toEqual([440, 554, 659, 880, 1_175]);
+    expect(frequencies.every((frequency) => frequency < 1_500)).toBe(true);
+    [0, 0.215, 0.43, 0.645, 0.86].forEach((time, index) => expect(starts[index]).toBeCloseTo(time));
+    expect(stops.at(-1)).toBeCloseTo(1.04);
+    expect(vibrateMock).toHaveBeenCalledWith([90, 60, 140, 60, 220]);
+  });
+
+  it("temporarily switches audioSession to playback and restores its former type", () => {
+    vi.useFakeTimers();
+    const audioSession = { type: "auto" };
+    let sessionTypeDuringChime = "";
+    class FakeAudioContext {
+      currentTime = 0;
+      state = "running";
+      destination = {};
+      createOscillator() {
+        sessionTypeDuringChime = audioSession.type;
+        return {
+          type: "",
+          frequency: { setValueAtTime: vi.fn() },
+          connect: vi.fn(),
+          start: vi.fn(),
+          stop: vi.fn(),
+        };
+      }
+      createGain() {
+        return { gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() }, connect: vi.fn() };
+      }
+    }
+    setProperty(navigator, "audioSession", audioSession);
+    setProperty(window, "AudioContext", FakeAudioContext);
+
+    celebrate();
+    expect(sessionTypeDuringChime).toBe("playback");
+    expect(audioSession.type).toBe("playback");
+    vi.advanceTimersByTime(2_000);
+    expect(audioSession.type).toBe("auto");
+  });
+
+  it("toggles the hidden switch input for the optional iPhone haptic", () => {
+    hapticTap();
+    const input = document.querySelector<HTMLInputElement>('input[type="checkbox"][switch]');
+    expect(input).not.toBeNull();
+    expect(input?.getAttribute("aria-hidden")).toBe("true");
+    const wasChecked = input!.checked;
+    hapticTap();
+    expect(input!.checked).toBe(!wasChecked);
+  });
+
+  it("keeps working when sound, haptics and audioSession are unavailable", () => {
+    setProperty(window, "AudioContext", undefined);
+    setProperty(navigator, "vibrate", undefined);
+    setProperty(navigator, "audioSession", undefined);
+    expect(() => celebrate()).not.toThrow();
+  });
+
   it("uses a distinct vibration pattern per event and tolerates missing support", () => {
     const vibrateMock = vi.fn((..._args: unknown[]) => true);
     setProperty(navigator, "vibrate", vibrateMock);
