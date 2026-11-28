@@ -331,3 +331,6 @@ button .bi > [lang="en"], button.bi > [lang="en"] { color: inherit; opacity: 0.8
 
 /* Titles are full-strength text (an older rule greys spans inside h1). */
 .agreement-app h1 .bi, .agreement-app h1 span { color: var(--text); font-weight: inherit; }
+
+.read-controls { display: flex; gap: 0.5rem; }
+.read-controls .read-button { margin: 0; min-height: 48px; }

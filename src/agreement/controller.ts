@@ -702,14 +702,49 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
       tab.addEventListener("click", () => select(code));
       tabs.append(tab);
     }
-    const readAloud = button({ th: "อ่านออกเสียง", en: "Read aloud" }, () => {
-      if (sending) return;
+    // Read aloud, with Pause / Resume and Stop while it reads.
+    type Reading = "idle" | "speaking" | "paused";
+    let reading: Reading = "idle";
+    const synth = () => (typeof window !== "undefined" ? window.speechSynthesis : undefined);
+    const controls = h("div", { class: "read-controls" });
+    const setReading = (next: Reading) => {
+      reading = next;
+      controls.replaceChildren(...(next === "idle"
+        ? [readAloud]
+        : [next === "speaking" ? pause : resume, stop]));
+    };
+    const readAloud = button({ th: "🔊 อ่านออกเสียง", en: "🔊 Read aloud" }, () => {
+      if (sending || reading !== "idle") return;
+      speakStatus.textContent = "";
+      setReading("speaking");
       void safely(() => speak(pre.textContent ?? "", lang), Promise.resolve({ ok: false })).then((result) => {
-        speakStatus.textContent = result.ok ? "" : result.problem ? `${result.problem.th} · ${result.problem.en}` : "Read aloud isn't available.";
+        if (!result.ok) speakStatus.textContent = result.problem ? tr(result.problem) : tr({ th: "อ่านออกเสียงไม่ได้บนโทรศัพท์นี้", en: "Read aloud isn't available on this phone." });
+        setReading("idle");
       });
-    }, "button small");
+    }, "button small read-button");
+    const pause = button({ th: "⏸ หยุดชั่วคราว", en: "⏸ Pause" }, () => {
+      synth()?.pause();
+      setReading("paused");
+      // Some phones (many Android browsers) ignore pause; stop instead so it really goes quiet.
+      window.setTimeout(() => {
+        if (reading === "paused" && synth() && !synth()!.paused) {
+          safely(() => stopSpeaking(), undefined);
+          setReading("idle");
+          speakStatus.textContent = tr({ th: "โทรศัพท์นี้หยุดชั่วคราวไม่ได้ จึงหยุดอ่านแล้ว แตะ อ่านออกเสียง เพื่อเริ่มใหม่", en: "This phone can't pause, so reading stopped. Tap Read aloud to start again." });
+        }
+      }, 300);
+    }, "button small read-button");
+    const resume = button({ th: "▶ อ่านต่อ", en: "▶ Resume" }, () => {
+      synth()?.resume();
+      setReading("speaking");
+    }, "button small read-button");
+    const stop = button({ th: "⏹ หยุด", en: "⏹ Stop" }, () => {
+      safely(() => stopSpeaking(), undefined);
+      setReading("idle");
+    }, "button small read-button");
+    setReading("idle");
     pre.dataset.lang = lang;
-    return h("div", { class: "agreement-text-block" }, h("div", { class: "agreement-text-bar" }, tabs, readAloud), pre, speakStatus);
+    return h("div", { class: "agreement-text-block" }, h("div", { class: "agreement-text-bar" }, tabs, controls), pre, speakStatus);
   }
 
   function fillAgreementText(): void {
