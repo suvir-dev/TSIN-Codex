@@ -215,21 +215,52 @@ export async function sendBytes(
   await play(await encodeBytesToWaveform(bytes, profile, settings.bandStartHz), onStart);
 }
 
-async function play(samples: Float32Array, onStart?: (airtimeMs: number) => void): Promise<void> {
-  const AudioContextClass = getAudioContextConstructor();
-  const context = new AudioContextClass();
-  try {
-    await context.resume();
-    if (context.state !== "running") {
-      throw new AudioIOError("audio-unsupported", "The browser could not start audio playback.");
-    }
-    // ggwave renders at 48 kHz; Web Audio resamples the buffer to the device rate.
-    const buffer = context.createBuffer(1, samples.length, GGWAVE_SAMPLE_RATE);
-    buffer.getChannelData(0).set(samples);
+/**
+ * One playback context, kept running between sends. Phones (especially
+ * iPhones) only let audio start inside a tap, so it is created and resumed by
+ * `unlockPlayback()` from a tap handler and then reused, including for sends
+ * that happen later without a tap, such as an automatic reply.
+ */
+let playbackContext: AudioContext | null = null;
 
+function getPlaybackContext(): AudioContext {
+  if (!playbackContext || playbackContext.state === "closed") {
+    playbackContext = new (getAudioContextConstructor())();
+  }
+  return playbackContext;
+}
+
+/** Call from a tap or press handler so later sends can play without one. */
+export function unlockPlayback(): void {
+  try {
+    const context = getPlaybackContext();
+    if (context.state !== "running") void context.resume().catch(() => undefined);
+    // A silent one-sample buffer completes the unlock on iOS.
     const source = context.createBufferSource();
-    source.buffer = buffer;
+    source.buffer = context.createBuffer(1, 1, context.sampleRate);
     source.connect(context.destination);
+    source.start();
+  } catch {
+    /* No Web Audio: sending will report the problem. */
+  }
+}
+
+async function play(samples: Float32Array, onStart?: (airtimeMs: number) => void): Promise<void> {
+  const context = getPlaybackContext();
+  if (context.state !== "running") {
+    await Promise.race([context.resume().catch(() => undefined), new Promise((resolve) => window.setTimeout(resolve, 1_500))]);
+  }
+  if (context.state !== "running") {
+    throw new AudioIOError("audio-unsupported", "The browser could not start audio playback. Tap to send.");
+  }
+  // ggwave renders at 48 kHz; Web Audio resamples the buffer to the device rate.
+  const buffer = context.createBuffer(1, samples.length, GGWAVE_SAMPLE_RATE);
+  buffer.getChannelData(0).set(samples);
+
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.connect(context.destination);
+  try {
     await new Promise<void>((resolve, reject) => {
       const timeout = window.setTimeout(
         () => reject(new AudioIOError("audio-unsupported", "Audio playback did not finish.")),
@@ -244,17 +275,13 @@ async function play(samples: Float32Array, onStart?: (airtimeMs: number) => void
         try { onStart?.(Math.round((samples.length / GGWAVE_SAMPLE_RATE) * 1000)); } catch { /* UI errors must not stop playback. */ }
       } catch (error) {
         window.clearTimeout(timeout);
-        source.disconnect();
         reject(error);
       }
     });
     await new Promise((resolve) => window.setTimeout(resolve, playbackDrainMs(context)));
+  } finally {
     source.disconnect();
-  } catch (error) {
-    closeContext(context);
-    throw error;
   }
-  closeContext(context);
 }
 
 /**
