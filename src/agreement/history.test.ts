@@ -5,6 +5,7 @@ import { generateKeyPair, signTerms } from "./crypto";
 import { dayFromIsoDate } from "./types";
 import type { SignedAgreement, Terms } from "./types";
 import { deleteAgreement, filterHistoryCards, historyCardInfo, listAgreements, mountHistory, saveAgreement } from "./history";
+import { setLang } from "./lang";
 
 const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
 const originalConfirm = Object.getOwnPropertyDescriptor(window, "confirm");
@@ -41,6 +42,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setLang("th");
   localStorage.clear();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -126,6 +128,24 @@ describe("agreement history card helpers", () => {
 });
 
 describe("mountHistory", () => {
+  it("shows only the selected language", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    setLang("th");
+    let history = mountHistory(container, { onOpen: vi.fn() });
+    expect(container.textContent).toContain("สัญญาของฉัน");
+    expect(container.textContent).not.toContain("My agreements");
+    history.destroy();
+
+    setLang("en");
+    history = mountHistory(container, { onOpen: vi.fn() });
+    expect(container.textContent).toContain("My agreements");
+    expect(container.textContent).toContain("No agreements yet");
+    expect(container.textContent?.replaceAll("฿", "")).not.toMatch(/[\u0E00-\u0E7F]/);
+    history.destroy();
+    container.remove();
+  });
+
   it("shows the newest saved agreement first", () => {
     vi.setSystemTime(new Date("2026-11-28T12:00:00Z"));
     saveAgreement(makeAgreement(1), "lender");
@@ -138,6 +158,7 @@ describe("mountHistory", () => {
   });
 
   it("opens the selected agreement through onOpen", () => {
+    setLang("en");
     const agreement = makeAgreement(3);
     const entry = saveAgreement(agreement, "borrower");
     const container = document.createElement("div");
@@ -159,6 +180,7 @@ describe("mountHistory", () => {
   });
 
   it("searches, filters, exports and confirms deletion in the page", () => {
+    setLang("en");
     const entry = saveAgreement(makeAgreement(4), "lender");
     saveAgreement(makeAgreement(5, 1_798_000_001, ["Nok", "Ploy"]), "borrower");
     const container = document.createElement("div");
@@ -202,6 +224,7 @@ describe("mountHistory", () => {
   });
 
   it("explains how to create an agreement when the history is empty", () => {
+    setLang("en");
     const container = document.createElement("div");
     const history = mountHistory(container, { onOpen: vi.fn() });
     expect(container.textContent).toContain("Start a new agreement");

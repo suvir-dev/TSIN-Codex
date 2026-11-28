@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { dayFromIsoDate, isoDateFromDay, LIMITS, type TermsInput } from "./types";
 import { mountTermsForm } from "./terms-form";
 import type { ScheduleInput, ScheduleField } from "./schedule";
+import { setLang } from "./lang";
 
 const VALID_TERMS: TermsInput = {
   lenderName: "Somchai",
@@ -54,13 +55,17 @@ function unsureNote(container: HTMLElement, field: string): HTMLElement {
 }
 
 describe("mountTermsForm", () => {
-  it("renders Thai-first controls, accessible errors and common-payment chips", () => {
+  afterEach(() => setLang("th"));
+
+  it("shows only the chosen language in all form controls", () => {
+    setLang("th");
     const { container, element, form } = mount();
     expect(element.classList.contains("terms-form")).toBe(true);
     expect(container.querySelectorAll("input")).toHaveLength(7);
     expect(container.querySelectorAll("select")).toHaveLength(2);
     expect(container.querySelectorAll("button[data-frequency]")).toHaveLength(5);
-    expect(container.textContent?.indexOf("รายละเอียดเงินกู้")).toBeLessThan(container.textContent?.indexOf("Loan details") ?? 0);
+    expect(container.textContent).toContain("รายละเอียดเงินกู้");
+    expect(container.textContent).not.toContain("Loan details");
     for (const field of ["lenderName", "borrowerName", "amount", "ratePercent", "repayLength", "firstDueDate", "lateFee"] as const) {
       const input = inputFor(container, field);
       const label = container.querySelector<HTMLLabelElement>(`label[for="${input.id}"]`);
@@ -72,6 +77,36 @@ describe("mountTermsForm", () => {
     expect(inputFor(container, "firstDueDate").type).toBe("date");
     expect(form.value()).toBeNull();
     expect(container.textContent).not.toMatch(/UTF-8|bytes|UTC|hash|payload/i);
+    form.destroy();
+    container.remove();
+
+    setLang("en");
+    const english = mount();
+    expect(english.container.textContent).toContain("Loan details");
+    expect(english.container.textContent).toContain("Lender name");
+    expect(english.container.textContent).not.toMatch(/[\u0E00-\u0E7F]/);
+    english.form.destroy();
+    english.container.remove();
+  });
+
+  it("hides advanced date and fee options and only shows name counters near the limit", () => {
+    const { container, form } = mount();
+    const advanced = container.querySelector<HTMLDetailsElement>(".terms-form__more-options")!;
+    expect(advanced.open).toBe(false);
+    expect(advanced.textContent).toContain("ตัวเลือกเพิ่มเติม");
+    const grid = container.querySelector(".terms-form__grid")!;
+    expect(grid.children[grid.children.length - 2]).toBe(container.querySelector(".terms-form__summary"));
+    expect(grid.lastElementChild).toBe(container.querySelector(".terms-form__more-options"));
+    expect([...container.querySelectorAll<HTMLOutputElement>(".terms-form__counter")].every((counter) => counter.hidden)).toBe(true);
+    edit(container, "lenderName", "A".repeat(LIMITS.nameBytes.max - 6));
+    expect(container.querySelector<HTMLOutputElement>(".terms-form__counter")?.hidden).toBe(true);
+    edit(container, "lenderName", "A".repeat(LIMITS.nameBytes.max - 5));
+    expect(container.querySelector<HTMLOutputElement>(".terms-form__counter")?.hidden).toBe(false);
+    form.fill({ lateFee: 25 });
+    expect(advanced.open).toBe(true);
+    advanced.open = false;
+    form.fill({}, ["firstDueDate"]);
+    expect(advanced.open).toBe(true);
     form.destroy();
     container.remove();
   });
@@ -102,14 +137,14 @@ describe("mountTermsForm", () => {
     form.fill(VALID_SCHEDULE);
     expect(form.value()?.instalments).toBe(5);
     expect(form.value()?.daysBetween).toBe(30);
-    expect(container.querySelector(".terms-form__summary")?.textContent).toContain("5 times");
+    expect(container.querySelector(".terms-form__summary")?.textContent).toContain("5 งวด");
 
     // Weekly for a five-month term gives 21 payments, while an entered date stays fixed.
     chooseFrequency(container, "weekly");
     expect(inputFor(container, "firstDueDate").value).toBe(isoDateFromDay(dayFromIsoDate("2026-12-05")!));
     expect(form.value()?.instalments).toBe(21);
     expect(form.value()?.daysBetween).toBe(7);
-    expect(container.querySelector(".terms-form__summary")?.textContent).toContain("21 times");
+    expect(container.querySelector(".terms-form__summary")?.textContent).toContain("21 งวด");
 
     // A manually chosen date stays fixed when other controls change.
     edit(container, "firstDueDate", dayFromIsoDate("2027-01-15")!);

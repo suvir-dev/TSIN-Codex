@@ -5,6 +5,7 @@ import type { Bilingual, TermsField, TermsInput } from "./types";
 import { buildTerms, defaultFirstDueDate, interestFromTerms, toScheduleInput } from "./schedule";
 import type { Frequency, ScheduleField, ScheduleInput } from "./schedule";
 import { formatBaht, formatDate } from "./render";
+import { getLang, tr } from "./lang";
 
 export type TermsFormErrors = Partial<Record<TermsField | ScheduleField, Bilingual>>;
 
@@ -57,13 +58,8 @@ let nextFormId = 0;
 function bi(th: string, en: string): HTMLElement {
   const wrapper = document.createElement("span");
   wrapper.className = "terms-form__bi";
-  const thNode = document.createElement("span");
-  thNode.lang = "th";
-  thNode.textContent = th;
-  const enNode = document.createElement("span");
-  enNode.lang = "en";
-  enNode.textContent = en;
-  wrapper.append(thNode, enNode);
+  wrapper.lang = getLang();
+  wrapper.textContent = tr({ th, en });
   return wrapper;
 }
 
@@ -177,11 +173,12 @@ export function mountTermsForm(container: HTMLElement, options: TermsFormOptions
   for (const [value, th, en] of rateUnitChoices) {
     const option = document.createElement("option");
     option.value = value;
-    option.textContent = `${th} / ${en}`;
+    option.textContent = tr({ th, en });
+    option.lang = getLang();
     rateUnit.append(option);
   }
   rateUnit.value = "year";
-  rateUnit.setAttribute("aria-label", "หน่วยอัตราดอกเบี้ย / Interest rate unit");
+  rateUnit.setAttribute("aria-label", tr({ th: "หน่วยอัตราดอกเบี้ย", en: "Interest rate unit" }));
   const rateField = createField("ratePercent", FIELD_LABELS.ratePercent, rate, ["กรอก 0 ได้", "Enter 0 for no interest"]);
   rateField.append(rateUnit);
   wrappers.rateUnit = rateField;
@@ -194,18 +191,19 @@ export function mountTermsForm(container: HTMLElement, options: TermsFormOptions
   repayUnit.name = "repayUnit";
   selects.repayUnit = repayUnit;
   const repayUnitChoices: Array<[string, string, string]> = [
-    ["days", "วัน / Days", ""],
-    ["weeks", "สัปดาห์ / Weeks", ""],
-    ["months", "เดือน / Months", ""],
+    ["days", "วัน", "Days"],
+    ["weeks", "สัปดาห์", "Weeks"],
+    ["months", "เดือน", "Months"],
   ];
-  for (const [value, label] of repayUnitChoices) {
+  for (const [value, label, enLabel] of repayUnitChoices) {
     const option = document.createElement("option");
     option.value = value;
-    option.textContent = label;
+    option.textContent = tr({ th: label, en: enLabel });
+    option.lang = getLang();
     repayUnit.append(option);
   }
   repayUnit.value = "months";
-  repayUnit.setAttribute("aria-label", "หน่วยระยะเวลาชำระ / Repayment period unit");
+  repayUnit.setAttribute("aria-label", tr({ th: "หน่วยระยะเวลาชำระ", en: "Repayment period unit" }));
   const durationField = createField("repayLength", FIELD_LABELS.repayLength, repayLength, ["กำหนดระยะเวลารวม", "Choose the full repayment period"]);
   durationField.append(repayUnit);
   wrappers.repayUnit = durationField;
@@ -252,7 +250,7 @@ export function mountTermsForm(container: HTMLElement, options: TermsFormOptions
   frequencyHelp.append(bi("ชำระครั้งเดียวคือจ่ายเมื่อครบกำหนด", "Once means one payment at the end"));
   frequencyWrapper.append(frequencyHelp);
   chips.setAttribute("role", "group");
-  chips.setAttribute("aria-label", "ความถี่ในการชำระ / Payment frequency");
+  chips.setAttribute("aria-label", tr({ th: "ความถี่ในการชำระ", en: "Payment frequency" }));
   chips.setAttribute("aria-describedby", `${frequencyHelp.id} ${frequencyError.id}`);
 
   const firstDueDate = makeInput("firstDueDate", "date");
@@ -262,7 +260,13 @@ export function mountTermsForm(container: HTMLElement, options: TermsFormOptions
   lateFee.value = "0";
   const lateFeeField = createField("lateFee", FIELD_LABELS.lateFee, lateFee, ["กรอก 0 หากไม่มีค่าปรับ", "Enter 0 for no late fee"]);
 
-  grid.append(lenderField, borrowerField, amountField, rateField, durationField, frequencyWrapper, firstDueField, lateFeeField);
+  const moreOptions = document.createElement("details");
+  moreOptions.className = "terms-form__more-options";
+  const moreSummary = document.createElement("summary");
+  moreSummary.append(bi("ตัวเลือกเพิ่มเติม", "More options"));
+  moreOptions.append(moreSummary, firstDueField, lateFeeField);
+
+  grid.append(lenderField, borrowerField, amountField, rateField, durationField, frequencyWrapper);
 
   const summary = document.createElement("section");
   summary.className = "terms-form__summary";
@@ -270,18 +274,19 @@ export function mountTermsForm(container: HTMLElement, options: TermsFormOptions
   summary.setAttribute("aria-live", "polite");
   const summaryHeading = document.createElement("h3");
   summaryHeading.append(bi("สรุปการชำระ", "Payment summary"));
-  const summaryText = document.createElement("p");
+  const summaryText = document.createElement("div");
   summaryText.className = "terms-form__summary-text";
   const summaryError = document.createElement("p");
   summaryError.className = "terms-form__summary-error";
   summaryError.setAttribute("role", "alert");
   summary.append(summaryHeading, summaryText, summaryError);
+  grid.append(summary, moreOptions);
 
   const submit = document.createElement("button");
   submit.type = "submit";
   submit.className = "terms-form__submit";
   submit.append(bi("ตรวจสอบข้อตกลง", "Review terms"));
-  form.append(heading, grid, summary, submit);
+  form.append(heading, grid, submit);
   container.replaceChildren(form);
 
   const today = Math.floor(Date.now() / DAY_MS);
@@ -311,7 +316,11 @@ export function mountTermsForm(container: HTMLElement, options: TermsFormOptions
     const nextErrors: TermsFormErrors = {};
     const nameValue = (field: "lenderName" | "borrowerName") => {
       const clean = normaliseName(inputs[field].value);
-      if (counters[field]) counters[field]!.value = `${utf8Length(clean)}/${LIMITS.nameBytes.max}`;
+      if (counters[field]) {
+        const nameBytes = utf8Length(clean);
+        counters[field]!.value = `${nameBytes}/${LIMITS.nameBytes.max}`;
+        counters[field]!.hidden = nameBytes < LIMITS.nameBytes.max - 5;
+      }
       if (!clean) nextErrors[field] = { en: "Enter a name.", th: "กรุณากรอกชื่อ" };
       else if (/^[\s\p{P}\p{S}]*$/u.test(clean)) nextErrors[field] = { en: "Enter a name with letters or numbers.", th: "กรุณากรอกชื่อที่มีตัวอักษรหรือตัวเลข" };
       else if (/[\u0000-\u001f\u007f-\u009f]/.test(clean)) {
@@ -381,31 +390,38 @@ export function mountTermsForm(container: HTMLElement, options: TermsFormOptions
       return;
     }
     const terms = result.terms;
+    const lang = getLang();
     const actualTotal = terms.instalments * terms.perInstalment;
     const interest = interestFromTerms(terms);
-    const dateEnStart = formatDate(result.breakdown.firstDueDate, "en");
-    const dateEnEnd = formatDate(result.breakdown.lastDueDate, "en");
-    const dateThStart = formatDate(result.breakdown.firstDueDate, "th");
-    const dateThEnd = formatDate(result.breakdown.lastDueDate, "th");
+    const dateStart = formatDate(result.breakdown.firstDueDate, lang);
+    const dateEnd = formatDate(result.breakdown.lastDueDate, lang);
     const unit = selects.repayUnit.value;
     const freq = FREQUENCIES.find((choice) => choice.value === frequency)!;
-    const rateUnit = selects.rateUnit.value === "month" ? "ต่อเดือน" : "ต่อปี";
-    const rateUnitEn = selects.rateUnit.value === "month" ? "per month" : "per year";
+    const rateUnit = tr(selects.rateUnit.value === "month" ? { th: "ต่อเดือน", en: "per month" } : { th: "ต่อปี", en: "per year" });
     const realRate = `${(interest.realYearlyRate * 100).toFixed(1)}%`;
     const interestAmount = formatCalculatedBaht(result.breakdown.totalInterest);
     const totalAmount = formatBaht(actualTotal);
-    const durationTh = `${inputs.repayLength.value} ${unit === "days" ? "วัน" : unit === "weeks" ? "สัปดาห์" : "เดือน"}`;
-    const durationEn = `${inputs.repayLength.value} ${unit}`;
-    const pieces: Array<[string, string]> = [
-      [`${terms.borrowerName} ชำระ ${formatBaht(terms.perInstalment)} ${freq.th} ${terms.instalments} งวด จาก ${dateThStart} ถึง ${dateThEnd} รวม ${totalAmount} เป็นดอกเบี้ย ${interestAmount}`, `${terms.borrowerName} pays ${formatBaht(terms.perInstalment)} ${freq.en.toLowerCase()} ${terms.instalments} times, ${dateEnStart} to ${dateEnEnd}. Total ${totalAmount}, of which ${interestAmount} is interest.`],
-      [`กำหนดชำระทุก ${terms.daysBetween} วัน · ระยะเวลา ${durationTh} · อัตราที่กรอก ${ratePercentText()}% ${rateUnit} · ต้นทุนต่อปีจริงประมาณ ${realRate}`, `Payments every ${terms.daysBetween} days · over ${durationEn} · entered rate ${ratePercentText()}% ${rateUnitEn} · real yearly cost about ${realRate}.`],
-    ];
+    const duration = lang === "th"
+      ? `${inputs.repayLength.value} ${unit === "days" ? "วัน" : unit === "weeks" ? "สัปดาห์" : "เดือน"}`
+      : `${inputs.repayLength.value} ${unit}`;
+    const frequencyText = tr(freq).toLowerCase();
+    const pieces = lang === "th"
+      ? [
+        `${terms.borrowerName} ชำระ ${formatBaht(terms.perInstalment)} ${frequencyText} ${terms.instalments} งวด จาก ${dateStart} ถึง ${dateEnd} รวม ${totalAmount} เป็นดอกเบี้ย ${interestAmount}`,
+        `กำหนดชำระทุก ${terms.daysBetween} วัน · ระยะเวลา ${duration} · อัตราที่กรอก ${ratePercentText()}% ${rateUnit} · ต้นทุนต่อปีจริงประมาณ ${realRate}`,
+      ]
+      : [
+        `${terms.borrowerName} pays ${formatBaht(terms.perInstalment)} ${frequencyText} ${terms.instalments} times, ${dateStart} to ${dateEnd}. Total ${totalAmount}, of which ${interestAmount} is interest.`,
+        `Payments every ${terms.daysBetween} days · over ${duration} · entered rate ${ratePercentText()}% ${rateUnit} · real yearly cost about ${realRate}.`,
+      ];
     if (result.breakdown.roundingExtra > ROUNDING_DISPLAY_THRESHOLD) {
-      pieces.push([`การปัดยอดเพิ่ม ${formatCalculatedBaht(result.breakdown.roundingExtra)}`, `Rounding added ${formatCalculatedBaht(result.breakdown.roundingExtra)}.`]);
+      pieces.push(lang === "th"
+        ? `การปัดยอดเพิ่ม ${formatCalculatedBaht(result.breakdown.roundingExtra)}`
+        : `Rounding added ${formatCalculatedBaht(result.breakdown.roundingExtra)}.`);
     }
-    for (const [th, en] of pieces) {
+    for (const text of pieces) {
       const line = document.createElement("p");
-      line.append(bi(th, en));
+      line.textContent = text;
       summaryText.append(line);
     }
     function ratePercentText(): string {
@@ -518,6 +534,10 @@ export function mountTermsForm(container: HTMLElement, options: TermsFormOptions
     fill(values, unsure = []) {
       if (destroyed) return;
       const incoming = values as Partial<TermsInput> & Partial<ScheduleInput>;
+      if (Object.prototype.hasOwnProperty.call(incoming, "firstDueDate")
+        || Object.prototype.hasOwnProperty.call(incoming, "lateFee")
+        || unsure.includes("firstDueDate")
+        || unsure.includes("lateFee")) moreOptions.open = true;
       if (LEGACY_ONLY_KEYS.some((field) => Object.prototype.hasOwnProperty.call(incoming, field))) {
         const translated = toScheduleInput(fallbackTerms(incoming));
         for (const field of SCHEDULE_KEYS) setScheduleValue(field, translated[field]);

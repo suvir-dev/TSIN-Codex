@@ -4,6 +4,7 @@ import { agreementSummary } from "./summary";
 import { exampleTerms, SIMULATED_ROOM, simulateAgreement } from "./simulate";
 import type { SimulationStep } from "./simulate";
 import type { TermsInput } from "./types";
+import { getLang, tr } from "./lang";
 
 type StageState = "pending" | "active" | "complete" | "failed";
 interface Stage {
@@ -28,11 +29,8 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className?: stri
 
 function bilingual(th: string, en: string): HTMLElement {
   const wrapper = element("span", "practice-bilingual");
-  const thai = element("span", undefined, th);
-  thai.lang = "th";
-  const english = element("span", undefined, en);
-  english.lang = "en";
-  wrapper.append(thai, english);
+  wrapper.lang = getLang();
+  wrapper.textContent = tr({ th, en });
   return wrapper;
 }
 
@@ -64,7 +62,8 @@ export function mountSimulateView(
     "ลองดูขั้นตอนบนหน้าจอนี้ ใช้คำเดียวกับตอนตกลงจริง และไม่เปิดไมโครโฟนหรือลำโพง",
     "See each step in the same words as a real agreement. This practice does not use the microphone or speaker.",
   ));
-  const summary = element("p", "practice-run__summary", `${agreementSummary(terms).th}\n${agreementSummary(terms).en}`);
+  const summary = element("p", "practice-run__summary", tr(agreementSummary(terms)));
+  summary.lang = getLang();
   const noisyLabel = element("label", "practice-run__noisy");
   const noisy = element("input") as HTMLInputElement;
   noisy.type = "checkbox";
