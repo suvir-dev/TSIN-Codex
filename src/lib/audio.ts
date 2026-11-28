@@ -9,6 +9,7 @@ import {
   GGWAVE_SAMPLE_RATE,
   WaveReceiver,
   bandRange,
+  encodeBytesToWaveform,
   encodeToWaveform,
   loadGgwave,
   receiveAll,
@@ -46,6 +47,8 @@ export interface ReceiveStatus {
 
 export interface ReceiveHandlers {
   onMessage: (message: string) => void;
+  /** Binary data starting with 0xF5, such as an agreement message. */
+  onData?: (bytes: Uint8Array) => void;
   onStatus: (status: ReceiveStatus) => void;
   /** Sound in the band that may be a message, and whether it went undecoded. */
   onSignal?: (feedback: ReceptionFeedback) => void;
@@ -196,7 +199,23 @@ export async function send(
   settings: SoundSettings = DEFAULT_SOUND_SETTINGS,
   profile: WaveProfile = DEFAULT_WAVE_PROFILE,
 ): Promise<void> {
-  const samples = await encodeToWaveform(text, profile, settings.bandStartHz);
+  await play(await encodeToWaveform(text, profile, settings.bandStartHz));
+}
+
+/**
+ * Plays binary data (1–128 bytes starting with 0xF5, such as an agreement
+ * message). `onStart` receives the airtime in milliseconds when playback begins.
+ */
+export async function sendBytes(
+  bytes: Uint8Array,
+  settings: SoundSettings = DEFAULT_SOUND_SETTINGS,
+  onStart?: (airtimeMs: number) => void,
+  profile: WaveProfile = DEFAULT_WAVE_PROFILE,
+): Promise<void> {
+  await play(await encodeBytesToWaveform(bytes, profile, settings.bandStartHz), onStart);
+}
+
+async function play(samples: Float32Array, onStart?: (airtimeMs: number) => void): Promise<void> {
   const AudioContextClass = getAudioContextConstructor();
   const context = new AudioContextClass();
   try {
@@ -222,6 +241,7 @@ export async function send(
       };
       try {
         source.start();
+        try { onStart?.(Math.round((samples.length / GGWAVE_SAMPLE_RATE) * 1000)); } catch { /* UI errors must not stop playback. */ }
       } catch (error) {
         window.clearTimeout(timeout);
         source.disconnect();
@@ -237,11 +257,28 @@ export async function send(
   closeContext(context);
 }
 
+/**
+ * Tells the reception monitor what the decoder made of a sound: text and
+ * binary data both count as decoded; anything else was heard but damaged.
+ */
+export function noteDecodeEvent(monitor: ReceptionMonitor, event: WaveEvent): ReceptionFeedback[] {
+  return event.type === "error" ? monitor.noteDamaged() : monitor.noteMessage();
+}
+
 function reportEvents(session: CaptureSession, events: WaveEvent[]): void {
   for (const event of events) {
-    if (event.type === "message") {
+    reportSignal(session, noteDecodeEvent(session.monitor, event));
+    if (event.type === "data") {
       session.messagesReceived += 1;
-      reportSignal(session, session.monitor.noteMessage());
+      try { session.handlers.onData?.(event.bytes); } catch { /* UI errors must not stop capture. */ }
+      notifyStatus(session.handlers, {
+        state: "received",
+        message: "Agreement message received and checksum verified.",
+        sampleRate: session.context.sampleRate,
+        trackSettings: session.trackSettings,
+      });
+    } else if (event.type === "message") {
+      session.messagesReceived += 1;
       try { session.handlers.onMessage(event.text); } catch { /* UI errors must not stop capture. */ }
       notifyStatus(session.handlers, {
         state: "received",
@@ -249,11 +286,8 @@ function reportEvents(session: CaptureSession, events: WaveEvent[]): void {
         sampleRate: session.context.sampleRate,
         trackSettings: session.trackSettings,
       });
-    } else {
-      // A transmission was heard but failed its checks. The monitor reports
-      // it as damaged once the sound ends.
-      reportSignal(session, session.monitor.noteDamaged());
     }
+    // Errors: the monitor reports the sound as damaged once it ends.
   }
 }
 
@@ -457,6 +491,22 @@ export function stopReceive(): void {
 }
 
 /** Runs the same ggwave encode and streaming decode path without audio hardware. */
+/**
+ * Sends binary data through the simulated channel and returns every data
+ * message decoded from it (normally one, equal to `bytes`).
+ */
+export async function simulateBytes(
+  bytes: Uint8Array,
+  impairments: SampleImpairments = {},
+  settings: SoundSettings = DEFAULT_SOUND_SETTINGS,
+  profile: WaveProfile = DEFAULT_WAVE_PROFILE,
+): Promise<Uint8Array[]> {
+  const transmitted = await encodeBytesToWaveform(bytes, profile, settings.bandStartHz);
+  const received = impairSamples(transmitted, GGWAVE_SAMPLE_RATE, impairments);
+  const events = await receiveAll(received, GGWAVE_SAMPLE_RATE, 1024, settings.bandStartHz);
+  return events.flatMap((event) => (event.type === "data" ? [event.bytes] : []));
+}
+
 export async function simulate(
   text: string,
   impairments: SampleImpairments = {},

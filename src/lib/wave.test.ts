@@ -21,6 +21,10 @@ import {
 import type { WaveEvent, WaveProtocol } from "./wave";
 import { sequence, shapeSpectrum, throughMeasuredRoom } from "./test-channel";
 import { fft, nextPowerOfTwo } from "./fft";
+import { encodeBytesToWaveform } from "./wave";
+import { noteDecodeEvent, simulateBytes } from "./audio";
+import { DATA_MARKER } from "./protocol";
+import { ReceptionMonitor } from "./signal";
 
 const SR = GGWAVE_SAMPLE_RATE;
 const LONG = "The quick brown fox jumps over the lazy dog near the riverbank at dawn.";
@@ -240,5 +244,55 @@ describe("helpers", () => {
     const audio = await encodeToWaveform("repeatable");
     const options = { leadingSilenceMs: 40, noiseAmplitude: 0.02, echo: { decayMs: 80, directToEchoDb: 6 }, seed: 123 };
     expect(impairSamples(audio, SR, options)).toEqual(impairSamples(audio, SR, options));
+  });
+});
+
+describe("binary data", () => {
+  const data = (...rest: number[]) => Uint8Array.from([DATA_MARKER, ...rest]);
+  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  const dataEvents = (events: WaveEvent[]) => events.flatMap((event) => (event.type === "data" ? [event.bytes] : []));
+
+  it("round-trips every byte value through ggwave", async () => {
+    for (const body of [range(0x00, 0x7e), range(0x7f, 0xfd), range(0xfe, 0xff)]) {
+      const bytes = data(...body);
+      const events = await receiveAll(await encodeBytesToWaveform(bytes), SR);
+      expect(events).toEqual([{ type: "data", bytes }]);
+    }
+  });
+
+  it("keeps 0x00 and 0xFF runs, and the 128-byte maximum, intact", async () => {
+    for (const bytes of [data(...new Array(40).fill(0x00)), data(...new Array(40).fill(0xff)), data(...new Array(127).fill(0xa5))]) {
+      expect(dataEvents(await receiveAll(await encodeBytesToWaveform(bytes), SR))).toEqual([bytes]);
+    }
+    await expect(encodeBytesToWaveform(data(...new Array(128).fill(0)))).rejects.toSatisfy(
+      (error) => error instanceof ProtocolError && error.code === "message-too-long",
+    );
+  });
+
+  it("reports text and data in one session, in order, without mixing them up", async () => {
+    const agreement = data(0x01, 0x00, 0x42, 0xff);
+    const audio = sequence(SR, [0.3, await encodeToWaveform("hello"), 0.5, await encodeBytesToWaveform(agreement), 0.5, await encodeToWaveform("bye")]);
+    expect(await receiveAll(audio, SR)).toEqual([
+      { type: "message", text: "hello" },
+      { type: "data", bytes: agreement },
+      { type: "message", text: "bye" },
+    ]);
+  });
+
+  it("decodes binary data through noise and echo, on the audible and ultrasound bands", async () => {
+    const bytes = data(...range(0, 112));
+    const impairments = { echo: { decayMs: 100, directToEchoDb: 3 }, noiseAmplitude: 0.05, timingScale: 1.00012, leadingSilenceMs: 300, seed: 21 };
+    expect(await simulateBytes(bytes, impairments)).toEqual([bytes]);
+    expect(await simulateBytes(bytes, impairments, { bandStartHz: ULTRASOUND_BAND_START_HZ })).toEqual([bytes]);
+  });
+
+  it("counts a decoded data message as decoded, not damaged", () => {
+    const monitor = new ReceptionMonitor();
+    const frames = (levelDb: number, n: number) => Array.from({ length: n }, () => ({ levelDb, tonality: 0.95 }));
+    monitor.pushFrames(frames(-60, 50));
+    monitor.pushFrames(frames(-30, 100));
+    expect(noteDecodeEvent(monitor, { type: "data", bytes: data(1) })).toEqual([{ type: "quiet" }]);
+    // No "undecoded" report follows once the sound ends.
+    expect(monitor.pushFrames(frames(-60, 200)).filter((item) => item.type === "undecoded")).toEqual([]);
   });
 });
