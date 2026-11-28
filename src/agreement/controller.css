@@ -141,12 +141,6 @@ button .bi > [lang="en"], button.bi > [lang="en"] { color: inherit; opacity: 0.8
 .record-text code { word-break: break-all; font-size: 0.75rem; }
 .lender-listening { color: var(--violet); font-size: 0.85rem; }
 
-/* Simulation */
-.simulation-log { padding-left: 1.2rem; }
-.simulation-log li { margin-bottom: 0.5rem; }
-.simulation-log li.ok::marker { color: var(--accent); }
-.simulation-log li.failed { color: var(--danger); }
-
 @media (prefers-reduced-motion: reduce) {
   .hold-button.holding .hold-fill { transition-timing-function: steps(3); }
   .airtime.running .airtime-fill { animation-timing-function: steps(10); }

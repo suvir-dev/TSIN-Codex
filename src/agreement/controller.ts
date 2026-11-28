@@ -25,7 +25,8 @@ import type { HoldButton } from "./hold-button";
 import { findRedFlags } from "./red-flags";
 import { renderAgreement } from "./render";
 import type { FillTerms } from "./ai";
-import { exampleSchedule, exampleTerms, simulateAgreement } from "./simulate";
+import { exampleSchedule } from "./simulate";
+import { mountSimulateView } from "./simulate-view";
 import { mountTermsForm } from "./terms-form";
 import type { TermsForm } from "./terms-form";
 import type { Bilingual, KeyPair, Lang, SignedAgreement, SignerRole, TermsInput } from "./types";
@@ -104,7 +105,7 @@ const T = {
   receive: { th: "รับสัญญา", en: "Receive an agreement" },
   history: { th: "สัญญาของฉัน", en: "My agreements" },
   check: { th: "ตรวจสอบบันทึก", en: "Check a record" },
-  simulate: { th: "จำลองบนเครื่องนี้", en: "Simulate agreement on this phone" },
+  simulate: { th: "ลองซ้อมโดยไม่ใช้เสียง", en: "Practice run without sound" },
   back: { th: "กลับ", en: "Back" },
   startOver: { th: "เริ่มใหม่", en: "Start over" },
   sendAgain: { th: "ส่งอีกครั้ง", en: "Send again" },
@@ -683,33 +684,14 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
   }
 
   function renderSimulate(): void {
-    const log = h("ol", { class: "simulation-log", "aria-live": "polite" });
-    const result = h("div", { class: "simulation-result" });
-    const run = button({ th: "เริ่มจำลอง", en: "Run the simulation" }, async () => {
-      run.disabled = true;
-      log.replaceChildren();
-      result.replaceChildren();
-      const input = draft ?? exampleTerms();
-      const outcome = await simulateAgreement(input, (item) => {
-        log.append(h("li", { class: item.ok ? "ok" : "failed" }, bi(item)));
-      });
-      run.disabled = false;
-      if (outcome.ok && outcome.agreement) {
-        openedRecord = outcome.agreement;
-        result.append(h("p", { class: "agreed-badge" }, "✓ ", bi(T.agreed)), agreementText("simulated-text"));
-        fillAgreementText();
-        openedRecord = null;
-      }
-    }, "button primary");
-    screen.append(
-      h("h1", { class: "agreement-title" }, bi(T.simulate)),
-      h("p", {}, bi({
-        th: "จำลองโทรศัพท์สองเครื่องบนเครื่องนี้: ส่งเงื่อนไขและลายเซ็นทั้งสามข้อความผ่านห้องจำลองที่มีเสียงรบกวนและเสียงสะท้อน โดยไม่ใช้ลำโพงหรือไมโครโฟน",
-        en: "Two simulated phones on this one: all three messages go through a simulated room with noise and echo, without the speaker or microphone.",
-      })),
-      run, log, result,
-    );
+    const container = h("div", { class: "module-slot" });
+    screen.append(container);
+    // The practice run uses the lender's current terms when there are any.
+    const mounted = safely(() => mountSimulateView(container, draft ? { terms: draft } : {}), null);
+    if (!mounted) container.append(bi({ th: "ส่วนนี้ยังไม่พร้อมใช้งาน", en: "This part isn't available yet." }, "p", { class: "error-line" }));
+    else cleanups.push(() => safely(() => mounted.destroy(), undefined));
   }
+
 
   function fillAgreed(agreement: SignedAgreement): void {
     const labels = screen.querySelector<HTMLElement>('[data-slot="key-labels"]');
