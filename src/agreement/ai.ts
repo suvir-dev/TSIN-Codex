@@ -5,33 +5,45 @@
  * sent. Owner: lead.
  */
 import { dayFromIsoDate } from "./types";
+import type { Frequency, RateUnit, RepayUnit, ScheduleField, ScheduleInput } from "./schedule";
 import type { Bilingual, TermsField, TermsInput } from "./types";
 
-export type FillTerms = (values: Partial<TermsInput>, unsure: TermsField[]) => void;
+/** Fills the terms form; it accepts the signed terms' fields or the form's own fields. */
+export type FillTerms = (values: Partial<TermsInput> | Partial<ScheduleInput>, unsure: Array<TermsField | ScheduleField>) => void;
 
 interface ExtractResponse {
   transcript?: string;
-  terms?: Partial<Record<TermsField, string | number>>;
-  unsure?: TermsField[];
+  terms?: Partial<Record<ScheduleField, string | number>>;
+  unsure?: ScheduleField[];
   error?: { code: string; message: string };
 }
+
+const RATE_UNITS: readonly RateUnit[] = ["month", "year"];
+const REPAY_UNITS: readonly RepayUnit[] = ["days", "weeks", "months"];
+const FREQUENCIES: readonly Frequency[] = ["daily", "weekly", "biweekly", "monthly", "once"];
 
 const MAX_RECORDING_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 40_000;
 
-/** Converts the server's answer into form values (dates become days since 1970). */
-export function toFormValues(terms: ExtractResponse["terms"] = {}): Partial<TermsInput> {
-  const values: Partial<TermsInput> = {};
-  for (const [field, value] of Object.entries(terms) as Array<[TermsField, string | number]>) {
-    if (field === "firstDueDate") {
-      const day = typeof value === "string" ? dayFromIsoDate(value) : null;
-      if (day !== null) values.firstDueDate = day;
-    } else if (field === "lenderName" || field === "borrowerName") {
-      if (typeof value === "string") values[field] = value;
-    } else if (typeof value === "number") {
-      values[field] = value;
-    }
+/** Converts the server's answer into the form's own values (dates become days since 1970). */
+export function toFormValues(terms: ExtractResponse["terms"] = {}): Partial<ScheduleInput> {
+  const values: Partial<ScheduleInput> = {};
+  const text = (field: ScheduleField) => (typeof terms[field] === "string" ? (terms[field] as string) : undefined);
+  const number = (field: ScheduleField) => (typeof terms[field] === "number" ? (terms[field] as number) : undefined);
+  const day = text("firstDueDate") ? dayFromIsoDate(text("firstDueDate")!) : null;
+  if (day !== null) values.firstDueDate = day;
+  if (text("lenderName")) values.lenderName = text("lenderName");
+  if (text("borrowerName")) values.borrowerName = text("borrowerName");
+  for (const field of ["amount", "ratePercent", "repayLength", "lateFee"] as const) {
+    const value = number(field);
+    if (value !== undefined) values[field] = value;
   }
+  const rateUnit = text("rateUnit") as RateUnit | undefined;
+  if (rateUnit && RATE_UNITS.includes(rateUnit)) values.rateUnit = rateUnit;
+  const repayUnit = text("repayUnit") as RepayUnit | undefined;
+  if (repayUnit && REPAY_UNITS.includes(repayUnit)) values.repayUnit = repayUnit;
+  const frequency = text("frequency") as Frequency | undefined;
+  if (frequency && FREQUENCIES.includes(frequency)) values.frequency = frequency;
   return values;
 }
 

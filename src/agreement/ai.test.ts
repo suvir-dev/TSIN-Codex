@@ -3,13 +3,17 @@ import { requestTerms, toFormValues } from "./ai";
 
 describe("AI terms client", () => {
   it("turns the server's answer into form values", () => {
-    expect(toFormValues({ lenderName: "สมชาย", amount: 5000, firstDueDate: "2026-12-05", daysBetween: 30 })).toEqual({
+    expect(toFormValues({ lenderName: "สมชาย", amount: 5000, ratePercent: 2, rateUnit: "month", repayLength: 10, repayUnit: "weeks", frequency: "weekly", firstDueDate: "2026-12-05" })).toEqual({
       lenderName: "สมชาย",
       amount: 5000,
+      ratePercent: 2,
+      rateUnit: "month",
+      repayLength: 10,
+      repayUnit: "weeks",
+      frequency: "weekly",
       firstDueDate: 20_792,
-      daysBetween: 30,
     });
-    expect(toFormValues({ firstDueDate: "soon", amount: "5000" })).toEqual({});
+    expect(toFormValues({ firstDueDate: "soon", amount: "5000", frequency: "hourly", rateUnit: "week" })).toEqual({});
   });
 
   it("posts to the endpoint and returns its answer or a readable error", async () => {

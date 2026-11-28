@@ -9,6 +9,8 @@ import type { SampleImpairments } from "../lib/channel";
 import { exportRecord, generateKeyPair, newAgreementId } from "./crypto";
 import { createHandshake, signedAgreementOf, step } from "./handshake";
 import type { HandshakeState } from "./handshake";
+import { buildTerms } from "./schedule";
+import type { ScheduleInput } from "./schedule";
 import type { Bilingual, SignedAgreement, Terms, TermsInput } from "./types";
 
 export interface SimulationStep extends Bilingual {
@@ -31,19 +33,28 @@ export const SIMULATED_ROOM: SampleImpairments = {
   gainChangeDb: -6,
 };
 
-/** Example terms for trying the app. */
-export function exampleTerms(now = Date.now()): TermsInput {
+/** The example loan, as the lender would enter it: ฿5,000 at 2% a month, paid monthly over 3 months. */
+export function exampleSchedule(now = Date.now()): ScheduleInput {
   const today = Math.floor(now / 86_400_000);
   return {
     lenderName: "สมชาย ใจดี",
     borrowerName: "Somying Rakdee",
     amount: 5_000,
-    instalments: 3,
-    perInstalment: 1_750,
-    daysBetween: 30,
+    ratePercent: 2,
+    rateUnit: "month",
+    repayLength: 3,
+    repayUnit: "months",
+    frequency: "monthly",
     firstDueDate: today + 30,
     lateFee: 50,
   };
+}
+
+/** The example loan's signed terms, worked out by the same schedule rules as the form. */
+export function exampleTerms(now = Date.now()): TermsInput {
+  const built = buildTerms(exampleSchedule(now));
+  if ("error" in built) throw new Error(built.error.en);
+  return built.terms;
 }
 
 export async function simulateAgreement(

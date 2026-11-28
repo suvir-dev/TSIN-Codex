@@ -22,13 +22,13 @@ import { agreementSummary } from "./summary";
 import { mountHistory, saveAgreement } from "./history";
 import { createHoldButton } from "./hold-button";
 import type { HoldButton } from "./hold-button";
-import { findRedFlags, formatRate, yearlyInterestRate } from "./red-flags";
-import { formatBaht, renderAgreement } from "./render";
-import { exampleTerms, simulateAgreement } from "./simulate";
+import { findRedFlags } from "./red-flags";
+import { renderAgreement } from "./render";
+import type { FillTerms } from "./ai";
+import { exampleSchedule, exampleTerms, simulateAgreement } from "./simulate";
 import { mountTermsForm } from "./terms-form";
 import type { TermsForm } from "./terms-form";
-import { totalRepaid } from "./types";
-import type { Bilingual, KeyPair, Lang, SignedAgreement, SignerRole, TermsField, TermsInput } from "./types";
+import type { Bilingual, KeyPair, Lang, SignedAgreement, SignerRole, TermsInput } from "./types";
 
 export interface AgreementAppOptions {
   port: ChirpPort;
@@ -37,7 +37,7 @@ export interface AgreementAppOptions {
   /** Stops the Sound test's receiver, so this flow can use the microphone. */
   releaseMicrophone(): Promise<void>;
   /** Mounts the AI "describe the loan" panel into the lender screen, if available. */
-  mountAi?(container: HTMLElement, fill: (values: Partial<TermsInput>, unsure: TermsField[]) => void): { destroy(): void };
+  mountAi?(container: HTMLElement, fill: FillTerms): { destroy(): void };
 }
 
 type View = "home" | "lend" | "receive" | "record" | "history" | "check" | "simulate";
@@ -506,7 +506,6 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     const formSlot = h("div", { class: "terms-form-slot" });
     const aiSlot = h("div", { class: "ai-slot" });
     const flags = h("div", { class: "red-flags", "data-slot": "flags", "aria-live": "polite" });
-    const summary = h("p", { class: "loan-summary", "data-slot": "summary" });
     sendHold = createHoldButton({
       label: T.sendToBorrower,
       onPress: () => unlockAudio(),
@@ -516,9 +515,8 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     const draftSection = h("section", { class: "step-card", "data-slot": "draft" },
       h("h2", {}, bi({ th: "1 · รายละเอียดเงินกู้", en: "1 · Describe the loan" })),
       aiSlot,
-      button({ th: "ใช้ตัวอย่าง", en: "Try an example" }, () => form?.fill(exampleTerms()), "button small example-button"),
+      button({ th: "ใช้ตัวอย่าง", en: "Try an example" }, () => form?.fill(exampleSchedule()), "button small example-button"),
       formSlot,
-      summary,
       flags,
       h("p", { class: "mic-note" }, bi({
         th: "หลังจากส่ง โทรศัพท์จะฟังลายเซ็นของผู้กู้ จึงจะขอใช้ไมโครโฟน",
@@ -552,18 +550,12 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
 
   function updateDraft(): void {
     const flags = screen.querySelector<HTMLElement>('[data-slot="flags"]');
-    const summary = screen.querySelector<HTMLElement>('[data-slot="summary"]');
     sendHold?.setDisabled(!draft || handshake?.phase !== "draft");
-    if (!flags || !summary) return;
+    if (!flags) return;
     flags.replaceChildren();
-    summary.replaceChildren();
     if (!draft) return;
+    // The form's own summary card shows the totals and the real yearly cost.
     const terms = draft;
-    const rate = safely(() => formatRate(yearlyInterestRate(terms)), "");
-    summary.append(bi({
-      th: `ชำระคืนรวม ${safely(() => formatBaht(totalRepaid(terms)), String(totalRepaid(terms)))}${rate ? ` · ดอกเบี้ย ${rate} ต่อปี` : ""}`,
-      en: `Total repaid ${safely(() => formatBaht(totalRepaid(terms)), String(totalRepaid(terms)))}${rate ? ` · ${rate} a year` : ""}`,
-    }));
     for (const flag of safely(() => findRedFlags(terms, Math.floor(Date.now() / 1000)), [])) {
       flags.append(bi(flag, "p", { class: "red-flag" }));
     }
