@@ -1,0 +1,141 @@
+.agreement-export,
+.agreement-checker {
+  display: grid;
+  gap: 1rem;
+  color: var(--text);
+}
+
+.agreement-export h3,
+.agreement-checker h3 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.export-bilingual {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.export-bilingual [lang="th"] {
+  font-weight: 600;
+}
+
+.export-bilingual [lang="en"] {
+  color: var(--muted);
+  font-size: 0.92em;
+}
+
+.agreement-export__qr {
+  display: grid;
+  min-height: 12rem;
+  place-items: center;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--panel);
+}
+
+.agreement-export__image {
+  display: block;
+  width: min(100%, 16rem);
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.agreement-export__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.export-button {
+  min-width: 7rem;
+  min-height: 2.75rem;
+  padding: 0.65rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.export-button--primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+
+.export-button:focus-visible,
+.agreement-checker__input:focus-visible,
+.agreement-checker__file:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.agreement-export__status,
+.agreement-checker__status {
+  margin: 0;
+  color: var(--muted);
+}
+
+.agreement-checker__input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 8rem;
+  padding: 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--panel);
+  color: var(--text);
+  font: 0.9rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+  resize: vertical;
+}
+
+.agreement-checker__file {
+  max-width: 100%;
+  min-height: 2.75rem;
+  color: var(--text);
+  font: inherit;
+}
+
+.agreement-checker__details {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--panel);
+}
+
+.agreement-checker__details pre {
+  margin: 0;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agreement-checker__details pre[lang="th"] {
+  font-size: 1.05rem;
+}
+
+.agreement-checker__warnings {
+  margin: 0;
+  padding-inline-start: 1.5rem;
+  color: var(--danger);
+}
+
+@media (max-width: 36rem) {
+  .agreement-export__actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .export-button {
+    width: 100%;
+    min-height: 2.9rem;
+  }
+}
