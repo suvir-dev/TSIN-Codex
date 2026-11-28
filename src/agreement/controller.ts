@@ -210,6 +210,7 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
   }
 
   async function chirpNow(bytes: Uint8Array): Promise<void> {
+    if (import.meta.env.DEV) debugLastSent = bytes;
     const resume = listening && !keepMicOpen;
     if (resume) await stopListening();
     sending = true;
@@ -435,8 +436,8 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     const draftSection = h("section", { class: "step-card", "data-slot": "draft" },
       h("h2", {}, bi({ th: "1 · รายละเอียดเงินกู้", en: "1 · Describe the loan" })),
       aiSlot,
+      button({ th: "ใช้ตัวอย่าง", en: "Try an example" }, () => form?.fill(exampleTerms()), "button small example-button"),
       formSlot,
-      button({ th: "ใช้ตัวอย่าง", en: "Try an example" }, () => form?.fill(exampleTerms())),
       summary,
       flags,
       h("p", { class: "mic-note" }, bi({
@@ -571,6 +572,7 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
       h("p", { class: "agreed-badge" }, "✓ ", bi(T.agreed)),
       bi({ th: "โทรศัพท์ทั้งสองเครื่องมีเงื่อนไขและลายเซ็นที่ถูกต้องของทั้งสองฝ่ายแล้ว", en: "Both phones hold the terms and both valid signatures." }, "p"),
       h("dl", { class: "key-labels", "data-slot": "key-labels" }),
+      h("p", { class: "notice-line", "data-slot": "notice", role: "status" }),
       agreementText("agreed-text"),
       h("div", { class: "export-slot", "data-slot": "export" }),
       h("p", { class: "lender-listening", "data-slot": "lender-listening" }, bi({
@@ -694,10 +696,8 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     const statusText = statusFor(state);
     const status = screen.querySelector<HTMLElement>('[data-slot="status"]');
     if (status) status.replaceChildren(statusText ? bi(statusText) : "");
-    const noticeLine = screen.querySelector<HTMLElement>('[data-slot="notice"]');
-    if (noticeLine) noticeLine.replaceChildren(notice ? bi(notice) : "");
-    const errorLine = screen.querySelector<HTMLElement>('[data-slot="error"]');
-    if (errorLine) errorLine.replaceChildren(error ? bi(error) : "");
+    for (const line of screen.querySelectorAll<HTMLElement>('[data-slot="notice"]')) line.replaceChildren(notice ? bi(notice) : "");
+    for (const line of screen.querySelectorAll<HTMLElement>('[data-slot="error"]')) line.replaceChildren(error ? bi(error) : "");
     updateSignal();
 
     const actions = screen.querySelector<HTMLElement>('[data-slot="actions"]');
@@ -743,6 +743,18 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
           : { th: "ส่งลายเซ็นแล้ว", en: "Signature sent." };
     }
     return null;
+  }
+
+  // Dev server only (removed from production builds): lets automated browser
+  // tests read the last chirped message and inject one as if it were heard.
+  let debugLastSent: Uint8Array | null = null;
+  if (import.meta.env.DEV) {
+    (globalThis as { chirpDebug?: unknown }).chirpDebug = {
+      lastSent: () => (debugLastSent ? Array.from(debugLastSent, (b) => b.toString(16).padStart(2, "0")).join("") : null),
+      hear: (hex: string) => {
+        if (handshake) apply(step(handshake, { type: "heard", bytes: Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16)) }));
+      },
+    };
   }
 
   render();

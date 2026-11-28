@@ -45,10 +45,8 @@ button .bi > [lang="en"], button.bi > [lang="en"] { color: inherit; opacity: 0.8
   min-height: 44px; padding: 0.4rem 0; border: 0; background: none; color: var(--cyan);
   font-size: 0.9rem; font-weight: 600; text-align: left; cursor: pointer;
 }
-.link-button .bi { flex-direction: row; gap: 0.4rem; align-items: baseline; }
-.back-button { display: inline-flex; align-items: center; gap: 0.4rem; }
+.link-button.bi { flex-direction: row; gap: 0.4rem; align-items: baseline; }
 .back-button::before { content: "←"; font-size: 1.1rem; }
-.back-button .bi { flex-direction: row; gap: 0.35rem; align-items: baseline; }
 
 /* Cards and steps */
 .step-card {
@@ -169,3 +167,8 @@ button .bi > [lang="en"], button.bi > [lang="en"] { color: inherit; opacity: 0.8
 .ai-status.error { color: var(--danger); }
 .ai-transcript { color: var(--muted); }
 .ai-privacy { color: var(--muted); font-size: 0.75rem; }
+
+/* In the lender screen, "Send to borrower" is the only way forward; the form's
+   own submit button (Enter still works) would read as a second, competing action. */
+.terms-form-slot .terms-form__submit { display: none; }
+.example-button { margin-bottom: 0.75rem !important; }
