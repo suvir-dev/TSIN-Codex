@@ -3,10 +3,212 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Chirp</title>
+    <meta name="theme-color" content="#080c14" />
+    <meta
+      name="description"
+      content="Send short messages between nearby devices with sound."
+    />
+    <title>Chirp — nearby, in sound</title>
   </head>
   <body>
-    <div id="app"></div>
+    <div class="ambient ambient-one" aria-hidden="true"></div>
+    <div class="ambient ambient-two" aria-hidden="true"></div>
+
+    <a class="skip-link" href="#main">Skip to app</a>
+    <div id="app">
+      <header class="topbar">
+        <a class="brand" href="#main" aria-label="Chirp home">
+          <span class="brand-mark" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i>
+          </span>
+          <span>chirp<span class="brand-period">.</span></span>
+        </a>
+        <div class="topbar-note">
+          <span class="privacy-icon" aria-hidden="true">◎</span>
+          <span>Device to device</span>
+          <span class="topbar-divider" aria-hidden="true"></span>
+          <span>No network relay</span>
+          <span class="topbar-divider" aria-hidden="true"></span>
+          <span title="ggwave codec; both devices should show this">Decoder: ggwave</span>
+        </div>
+      </header>
+
+      <main id="main" class="page-shell">
+        <section class="hero" aria-labelledby="page-title">
+          <div class="hero-copy">
+            <p class="eyebrow"><span class="eyebrow-dot"></span> Nearby communication, reimagined</p>
+            <h1 id="page-title">A little message.<br /><span>A different kind of signal.</span></h1>
+            <p class="hero-description">
+              Send a short note to a nearby device through high-frequency sound.
+              No accounts, no network, just a signal between you.
+            </p>
+          </div>
+          <div class="hero-orbit" aria-hidden="true">
+            <div class="orbit orbit-outer"></div>
+            <div class="orbit orbit-inner"></div>
+            <div class="orbit-core"><span class="orbit-wave">〰</span></div>
+            <span class="orbit-point point-a"></span>
+            <span class="orbit-point point-b"></span>
+          </div>
+        </section>
+
+        <section class="band-panel" aria-labelledby="band-title">
+          <div class="simulator-intro band-intro">
+            <div class="band-symbol" aria-hidden="true">≋</div>
+            <div>
+              <p class="panel-kicker">Both devices must match</p>
+              <h2 id="band-title">Frequency band</h2>
+              <p class="simulator-description">
+                Choose where the tones sit. Move both devices up together to find where messages stop arriving.
+              </p>
+            </div>
+          </div>
+          <div class="band-controls">
+            <div class="band-presets" role="group" aria-label="Band presets">
+              <button id="band-audible" class="button band-preset" type="button" aria-pressed="true" disabled>Audible</button>
+              <button id="band-ultrasound" class="button band-preset" type="button" aria-pressed="false" disabled>Ultrasound</button>
+            </div>
+            <label class="range-control band-range" for="band-start">
+              <span><span>Band start</span><output id="band-value" for="band-start">Tones 1.9–6.2 kHz</output></span>
+              <input id="band-start" type="range" min="1875" max="17500" step="125" value="1875" disabled />
+              <span class="range-ends"><span>1.9 kHz</span><span>17.5 kHz</span></span>
+            </label>
+            <p id="band-hint" class="band-hint" aria-live="polite">Clearly audible. ggwave's standard band, and the most reliable.</p>
+          </div>
+        </section>
+
+        <section class="workspace" aria-label="Message controls">
+          <article class="panel send-panel" aria-labelledby="send-title">
+            <div class="panel-heading">
+              <div class="panel-heading-main">
+                <span class="step-number">01</span>
+                <div>
+                  <p class="panel-kicker">Create a signal</p>
+                  <h2 id="send-title">Send a message</h2>
+                </div>
+              </div>
+              <span class="panel-icon send-icon" aria-hidden="true">↗</span>
+            </div>
+
+            <form id="send-form" class="composer" novalidate>
+              <label for="message">Your message</label>
+              <textarea
+                id="message"
+                name="message"
+                rows="4"
+                placeholder="Type something worth hearing…"
+                aria-describedby="message-help byte-count byte-warning"
+                aria-invalid="false"
+              ></textarea>
+              <div class="composer-meta">
+                <p id="message-help" class="field-help">Keep it short. A nearby receiver will decode it.</p>
+                <p id="byte-count" class="byte-count" aria-live="polite">0 <span>/ 128 bytes</span></p>
+              </div>
+              <p id="byte-warning" class="field-warning" role="alert" hidden>
+                This message is over the 128-byte limit.
+              </p>
+              <button id="send-button" class="button button-primary" type="submit" disabled>
+                <span class="button-wave" aria-hidden="true">〰</span>
+                <span>Send with sound</span>
+                <span class="button-arrow" aria-hidden="true">→</span>
+              </button>
+              <p id="send-status" class="action-status" role="status" aria-live="polite">
+                Audio engine is not connected yet.
+              </p>
+            </form>
+          </article>
+
+          <article class="panel receive-panel" aria-labelledby="receive-title">
+            <div class="panel-heading">
+              <div class="panel-heading-main">
+                <span class="step-number">02</span>
+                <div>
+                  <p class="panel-kicker">Open a channel</p>
+                  <h2 id="receive-title">Receive nearby</h2>
+                </div>
+              </div>
+              <span class="panel-icon receive-icon" aria-hidden="true">⌁</span>
+            </div>
+
+            <div class="receiver-status-card" aria-live="polite">
+              <div class="receiver-status-top">
+                <span class="status-lamp" aria-hidden="true"></span>
+                <p id="receiver-status" class="receiver-status-text">Receiver unavailable</p>
+              </div>
+              <div class="signal-visual" aria-hidden="true">
+                <span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span>
+              </div>
+              <p class="receiver-hint">A microphone is only used while listening.</p>
+            </div>
+
+            <div class="receive-controls">
+              <button id="listen-button" class="button button-secondary" type="button" disabled>
+                <span class="button-wave" aria-hidden="true">⌕</span>
+                <span>Start listening</span>
+              </button>
+              <button id="stop-button" class="button button-stop" type="button" disabled>
+                Stop
+              </button>
+            </div>
+            <p id="receive-status" class="action-status" role="status" aria-live="polite">
+              Listening controls will be available when the audio engine is integrated.
+            </p>
+
+            <div class="received-message" aria-labelledby="received-label">
+              <div class="received-heading">
+                <span id="received-label">Latest decoded message</span>
+                <time id="received-time"></time>
+              </div>
+              <p id="received-text" class="received-text" aria-live="polite">
+                Your received message will appear here.
+              </p>
+            </div>
+          </article>
+        </section>
+
+        <section class="simulator-panel" aria-labelledby="simulator-title">
+          <div class="simulator-intro">
+            <div class="simulator-symbol" aria-hidden="true">⌘</div>
+            <div>
+              <p class="panel-kicker">Test without hardware</p>
+              <h2 id="simulator-title">Signal simulator</h2>
+              <p class="simulator-description">
+                Exercise the message encoder and decoder in a repeatable virtual channel.
+              </p>
+            </div>
+          </div>
+
+          <div class="simulator-controls">
+            <label class="range-control" for="noise-level">
+              <span><span>Channel noise</span><output id="noise-value" for="noise-level">Low</output></span>
+              <input id="noise-level" type="range" min="0" max="3" step="1" value="1" disabled />
+              <span class="range-ends"><span>Clean</span><span>Noisy</span></span>
+            </label>
+            <label class="range-control" for="echo-level">
+              <span><span>Room echo</span><output id="echo-value" for="echo-level">Light</output></span>
+              <input id="echo-level" type="range" min="0" max="3" step="1" value="1" disabled />
+              <span class="range-ends"><span>None</span><span>Strong</span></span>
+            </label>
+            <button id="simulate-button" class="button button-simulate" type="button" disabled>
+              <span aria-hidden="true">↻</span>
+              <span>Run simulation</span>
+            </button>
+          </div>
+          <p id="simulation-status" class="simulation-status" role="status" aria-live="polite">
+            Simulator engine is not connected yet. No result has been run.
+          </p>
+        </section>
+
+        <footer class="page-footer">
+          <p><span class="footer-spark" aria-hidden="true">✳</span> High-frequency audio support varies by device. Chirp will show which parts are available.</p>
+          <span class="version-tag">CHIRP / MVP</span>
+        </footer>
+      </main>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
