@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHECKSUM_BYTES, MAX_PAYLOAD_BYTES, ProtocolError, crc16CcittFalse, decodeMessage, encodeMessage } from "./protocol";
+import { CHECKSUM_BYTES, crc16CcittFalse, DATA_MARKER, decodeMessage, decodePayload, encodeMessage, encodePayload, MAX_PAYLOAD_BYTES, ProtocolError } from "./protocol";
 
 function expectProtocolError(action: () => unknown, code: ProtocolError["code"]): void {
   try {
@@ -58,5 +58,64 @@ describe("message rules", () => {
     invalid[2] = crc >>> 8;
     invalid[3] = crc & 0xff;
     expectProtocolError(() => decodeMessage(invalid), "invalid-utf8");
+  });
+});
+
+describe("binary payloads", () => {
+  const data = (...rest: number[]) => Uint8Array.from([DATA_MARKER, ...rest]);
+  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+  it("round-trips every byte value", () => {
+    // 0xF5 plus 127 more bytes per payload: three payloads cover all 256 values.
+    for (const body of [range(0x00, 0x7e), range(0x7f, 0xfd), range(0xfe, 0xff)]) {
+      const bytes = data(...body);
+      expect(decodePayload(encodePayload(bytes))).toEqual({ kind: "data", bytes });
+    }
+  });
+
+  it("keeps runs of 0x00 and 0xFF intact", () => {
+    for (const fill of [0x00, 0xff]) {
+      const bytes = data(...new Array(60).fill(fill));
+      expect(decodePayload(encodePayload(bytes))).toEqual({ kind: "data", bytes });
+    }
+  });
+
+  it("allows exactly 128 bytes and rejects 129", () => {
+    const max = data(...new Array(127).fill(0x42));
+    expect(encodePayload(max)).toHaveLength(MAX_PAYLOAD_BYTES + CHECKSUM_BYTES);
+    expect(decodePayload(encodePayload(max))).toEqual({ kind: "data", bytes: max });
+    expect(() => encodePayload(data(...new Array(128).fill(0x42)))).toThrow(
+      expect.objectContaining({ code: "message-too-long" }),
+    );
+  });
+
+  it("only sends data that starts with the 0xF5 marker", () => {
+    expect(() => encodePayload(new Uint8Array(0))).toThrow(expect.objectContaining({ code: "empty-message" }));
+    expect(() => encodePayload(Uint8Array.from([0x41, 0x42]))).toThrow(expect.objectContaining({ code: "invalid-data" }));
+  });
+
+  it("rejects corrupted and truncated payloads", () => {
+    const payload = encodePayload(data(1, 2, 3, 4, 5, 6, 7, 8));
+    for (let i = 0; i < payload.length; i += 1) {
+      const corrupted = payload.slice();
+      corrupted[i] ^= 0x10;
+      expect(() => decodePayload(corrupted)).toThrow(expect.objectContaining({ code: "checksum-mismatch" }));
+    }
+    expect(() => decodePayload(payload.slice(0, -1))).toThrow(expect.objectContaining({ code: "checksum-mismatch" }));
+    expect(() => decodePayload(payload.slice(0, 2))).toThrow(expect.objectContaining({ code: "frame-not-found" }));
+  });
+
+  it("leaves text messages unchanged, and keeps text and data apart", () => {
+    const text = "สวัสดี hello";
+    expect(decodePayload(encodeMessage(text))).toEqual({ kind: "text", text });
+    expect(decodeMessage(encodeMessage(text))).toBe(text);
+    // A data payload is never mistaken for text by the text-only decoder.
+    expect(() => decodeMessage(encodePayload(data(0x68, 0x69)))).toThrow(expect.objectContaining({ code: "invalid-utf8" }));
+  });
+
+  it("relies on 0xF5 never starting valid UTF-8", () => {
+    for (let lead = 0xf5; lead <= 0xff; lead += 1) {
+      expect(() => new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from([lead, 0x80, 0x80, 0x80]))).toThrow();
+    }
   });
 });

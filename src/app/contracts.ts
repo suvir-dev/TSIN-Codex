@@ -49,6 +49,8 @@ export interface ReceiverLevel {
 
 export interface ReceiverHandlers {
   onMessage(message: ReceivedMessage): void;
+  /** Binary data starting with 0xF5, such as an agreement message. */
+  onData?(bytes: Uint8Array): void;
   onStatus(state: ReceiverState, detail?: string): void;
   onSignal?(signal: ReceiverSignal): void;
   onLevel?(level: ReceiverLevel): void;
@@ -76,6 +78,8 @@ export interface SoundSettings {
 /** Adapter boundary between the UI and the acoustic/protocol implementation. */
 export interface ChirpPort {
   send(text: string, settings: SoundSettings): Promise<void>;
+  /** Chirps binary data; `onStart` gets the airtime in ms when playback begins. */
+  sendBytes(bytes: Uint8Array, settings: SoundSettings, onStart?: (airtimeMs: number) => void): Promise<void>;
   startReceive(handlers: ReceiverHandlers, settings: SoundSettings): Promise<void>;
   stopReceive(): Promise<void>;
   simulate(text: string, conditions: SimulationConditions, settings: SoundSettings): Promise<SimulationResult>;

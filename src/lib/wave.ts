@@ -17,7 +17,7 @@
  */
 
 import type { GgwaveModule } from "ggwave";
-import { ProtocolError, decodeMessage, encodeMessage } from "./protocol";
+import { ProtocolError, decodePayload, encodeMessage, encodePayload } from "./protocol";
 import { FrequencyShifter } from "./shift";
 import { BandAnalyzer } from "./signal";
 import type { BandFrame } from "./signal";
@@ -149,12 +149,32 @@ export async function encodeToWaveform(
   profile: WaveProfile = DEFAULT_WAVE_PROFILE,
   bandStartHz: number = AUDIBLE_BAND_START_HZ,
 ): Promise<Float32Array> {
+  checkProfileForBand(profile, bandStartHz);
+  return payloadToWaveform(encodeMessage(text), profile, bandStartHz);
+}
+
+/**
+ * Encodes binary data (1–128 bytes starting with 0xF5, such as an agreement
+ * message) the same way as text.
+ */
+export async function encodeBytesToWaveform(
+  bytes: Uint8Array,
+  profile: WaveProfile = DEFAULT_WAVE_PROFILE,
+  bandStartHz: number = AUDIBLE_BAND_START_HZ,
+): Promise<Float32Array> {
+  checkProfileForBand(profile, bandStartHz);
+  return payloadToWaveform(encodePayload(bytes), profile, bandStartHz);
+}
+
+function checkProfileForBand(profile: WaveProfile, bandStartHz: number): void {
   validateWaveProfile(profile);
-  const shift = bandShift(bandStartHz);
-  if (shift !== 0 && !profile.protocol.startsWith("audible")) {
+  if (bandShift(bandStartHz) !== 0 && !profile.protocol.startsWith("audible")) {
     throw new ProtocolError("invalid-profile", "Only ggwave's audible protocols can be moved to another band.");
   }
-  const payload = encodeMessage(text);
+}
+
+async function payloadToWaveform(payload: Uint8Array, profile: WaveProfile, bandStartHz: number): Promise<Float32Array> {
+  const shift = bandShift(bandStartHz);
   const module = await loadGgwave();
   const encoder = createInstance(module);
   let tones: Float32Array;
@@ -225,7 +245,15 @@ export class LinearResampler {
 
 export type WaveEvent =
   | { type: "message"; text: string }
+  /** Binary data starting with 0xF5, such as an agreement message. */
+  | { type: "data"; bytes: Uint8Array }
   | { type: "error"; code: ProtocolError["code"]; message: string };
+
+/** Identifies a decoded message for de-duplication across the two decoders. */
+function messageKey(event: Extract<WaveEvent, { type: "message" | "data" }>): string {
+  if (event.type === "message") return `t:${event.text}`;
+  return `d:${Array.from(event.bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
 
 /**
  * Feeds one ggwave instance exact 1024-sample frames, starting after
@@ -291,7 +319,7 @@ export class WaveReceiver {
   private readonly shifter: FrequencyShifter | null;
   /** 48 kHz samples received so far. */
   private received = 0;
-  private recentMessages: Array<{ text: string; at: number }> = [];
+  private recentMessages: Array<{ key: string; at: number }> = [];
   private heldErrors: Array<{ event: WaveEvent; at: number }> = [];
   /** Measures the listening band frame by frame, once someone asks for it. */
   private analyzer: BandAnalyzer | null = null;
@@ -357,16 +385,17 @@ export class WaveReceiver {
     for (const { payload, at } of found) {
       let event: WaveEvent;
       try {
-        event = { type: "message", text: decodeMessage(payload) };
+        const decoded = decodePayload(payload);
+        event = decoded.kind === "text" ? { type: "message", text: decoded.text } : { type: "data", bytes: decoded.bytes };
       } catch (error) {
         if (!(error instanceof ProtocolError)) continue;
         event = { type: "error", code: error.code, message: error.message };
       }
       const near = (other: number) => Math.abs(other - at) < DUPLICATE_WINDOW;
-      if (event.type === "message") {
-        const text = event.text;
-        if (this.recentMessages.some((m) => m.text === text && near(m.at))) continue;
-        this.recentMessages.push({ text, at });
+      if (event.type === "message" || event.type === "data") {
+        const key = messageKey(event);
+        if (this.recentMessages.some((m) => m.key === key && near(m.at))) continue;
+        this.recentMessages.push({ key, at });
         // The other decoder's failure report for the same sound is no longer needed.
         this.heldErrors = this.heldErrors.filter((held) => !near(held.at));
         events.push(event);

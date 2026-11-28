@@ -8,7 +8,7 @@ import type {
   SoundSettings,
 } from "./app/contracts";
 import { describeHearing, describeUndecoded } from "./app/feedback";
-import { describeBand, send, simulate, startReceive, stopReceive } from "./lib/audio";
+import { describeBand, send, sendBytes, simulate, startReceive, stopReceive } from "./lib/audio";
 import type { SampleImpairments } from "./lib/channel";
 import { AUDIBLE_BAND_START_HZ, MAX_BAND_START_HZ, ULTRASOUND_BAND_START_HZ, bandRange } from "./lib/wave";
 
@@ -18,9 +18,11 @@ const BAND_STORAGE_KEY = "chirp.bandStartHz";
 
 const audioPort: ChirpPort = {
   send,
+  sendBytes: (bytes, settings, onStart) => sendBytes(bytes, settings, onStart),
   startReceive(handlers, settings) {
     return startReceive({
       onMessage: (text) => handlers.onMessage({ text, receivedAt: Date.now() }),
+      onData: (bytes) => handlers.onData?.(bytes),
       onStatus: ({ state, message }) => {
         if (state === "listening") handlers.onStatus("listening", message);
         else if (state === "stopped") handlers.onStatus("stopped", message);
