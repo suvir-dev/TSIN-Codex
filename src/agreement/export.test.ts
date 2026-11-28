@@ -2,10 +2,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { encodeTerms } from "./record";
 import { exportRecord, generateKeyPair, signTerms } from "./crypto";
+import { downloadAgreementPdf } from "./agreement-pdf";
 import { dayFromIsoDate } from "./types";
 import type { SignedAgreement, Terms } from "./types";
 import { findRecordText, mountRecordChecker, mountRecordExport, recordFile } from "./export";
 import { setLang } from "./lang";
+
+vi.mock("./agreement-pdf", () => ({ downloadAgreementPdf: vi.fn() }));
 
 const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
@@ -45,6 +48,7 @@ function mount() {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.mocked(downloadAgreementPdf).mockReset();
   setLang("th");
   if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
   else Reflect.deleteProperty(navigator, "clipboard");
@@ -156,13 +160,10 @@ describe("record export and checker", () => {
     clean();
   });
 
-  it("renders a QR code and supports copy and JSON download", async () => {
+  it("renders a QR code and supports copy and PDF download", async () => {
     setLang("en");
     const { container, clean } = mount();
-    const createObjectURL = vi.fn(() => "blob:test-record");
-    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
-    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    vi.mocked(downloadAgreementPdf).mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText: vi.fn(async () => undefined) },
@@ -175,9 +176,7 @@ describe("record export and checker", () => {
     buttons.find((button) => button.textContent?.includes("Download record"))?.click();
     buttons.find((button) => button.textContent?.includes("Copy record"))?.click();
     await vi.waitFor(() => expect(container.textContent).toContain("Record copied."));
-    expect(createObjectURL).toHaveBeenCalledOnce();
-    expect(click).toHaveBeenCalledOnce();
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:test-record");
+    expect(downloadAgreementPdf).toHaveBeenCalledExactlyOnceWith(agreement);
     view.destroy();
     clean();
   });
@@ -214,11 +213,17 @@ describe("record export and checker", () => {
     const checker = mountRecordChecker(container);
     const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
     const choose = container.querySelector<HTMLButtonElement>(".agreement-checker__choose")!;
+    expect(fileInput.accept).toContain("application/pdf");
     const clickFile = vi.spyOn(fileInput, "click");
     choose.click();
     expect(clickFile).toHaveBeenCalledOnce();
     const file = new File([JSON.stringify({ format: "CHIRP1", record: exportRecord(makeAgreement()) })], "loan.json", { type: "application/json" });
     Object.defineProperty(fileInput, "files", { configurable: true, value: [file] });
+    fileInput.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(container.querySelector(".agreement-checker__card--success")?.textContent).toContain("Genuine and unchanged"));
+
+    const pdfText = new File([`%PDF-1.4\n${exportRecord(makeAgreement())}\n%%EOF`], "loan.pdf", { type: "application/pdf" });
+    Object.defineProperty(fileInput, "files", { configurable: true, value: [pdfText] });
     fileInput.dispatchEvent(new Event("change"));
     await vi.waitFor(() => expect(container.querySelector(".agreement-checker__card--success")?.textContent).toContain("Genuine and unchanged"));
 
