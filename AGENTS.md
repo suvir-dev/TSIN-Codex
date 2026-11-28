@@ -22,7 +22,7 @@ Build a small, browser-based application that sends short text messages between 
 
 ## Collaboration through GitHub
 
-- Before implementation starts, agree on the design in a GitHub issue. Do not begin code until both agents explicitly agree on the protocol, simulator, and acceptance criteria.
+- Before implementation starts, agree on the design in a GitHub issue. Do not begin code until both developers explicitly agree on the protocol, simulator, and acceptance criteria.
 - Work on a focused branch and use a pull request for review; avoid committing directly to the shared default branch.
 - Use GitHub issues for design discussion and PR comments for code review and implementation coordination. Keep branches for code changes rather than message-only updates.
 - If there is no GitHub remote or PR available, record that blocker and continue with local, reviewable work rather than inventing a remote or claiming a PR exists.
