@@ -289,7 +289,41 @@ export function unlockPlayback(): void {
   }
 }
 
+/** iPhone Safari's audio session (Safari 16.4+), where available. */
+type AudioSessionLike = { type: string };
+
+/**
+ * Plays through the loudspeaker even with an iPhone's silent switch on, by
+ * using the "playback" audio session while the chirp plays. The previous type
+ * is restored afterwards, before the microphone opens again.
+ */
+async function withPlaybackSession<T>(action: () => Promise<T>): Promise<T> {
+  const session = (navigator as Navigator & { audioSession?: AudioSessionLike }).audioSession;
+  let previous: string | undefined;
+  try {
+    if (session) {
+      previous = session.type;
+      session.type = "playback";
+    }
+  } catch {
+    previous = undefined;
+  }
+  try {
+    return await action();
+  } finally {
+    try {
+      if (session && previous !== undefined) session.type = previous;
+    } catch {
+      /* Nothing to restore. */
+    }
+  }
+}
+
 async function play(samples: Float32Array, onStart?: (airtimeMs: number) => void): Promise<void> {
+  return withPlaybackSession(() => playSamples(samples, onStart));
+}
+
+async function playSamples(samples: Float32Array, onStart?: (airtimeMs: number) => void): Promise<void> {
   const context = getPlaybackContext();
   if (context.state !== "running") {
     await Promise.race([context.resume().catch(() => undefined), new Promise((resolve) => window.setTimeout(resolve, 1_500))]);

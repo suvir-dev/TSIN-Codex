@@ -17,7 +17,8 @@ import { keepScreenOn, playSound, speak, stopSpeaking, vibrate } from "./feedbac
 import type { FeedbackEvent } from "./feedback";
 import { createHandshake, signedAgreementOf, step } from "./handshake";
 import type { HandshakeState, HandshakeStep, Phase } from "./handshake";
-import { mountRecordChecker, mountRecordExport } from "./export";
+import { mountRecordChecker, mountRecordExport, recordFile } from "./export";
+import { agreementSummary } from "./summary";
 import { mountHistory, saveAgreement } from "./history";
 import { createHoldButton } from "./hold-button";
 import type { HoldButton } from "./hold-button";
@@ -301,12 +302,75 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
       void stopListening();
     }
     if (phase === "agreed") {
-      feedbackFor("agreed", sending);
       const agreement = handshake && signedAgreementOf(handshake);
-      if (agreement && handshake) safely(() => saveAgreement(agreement, handshake!.role), undefined);
-      // The borrower is done; the lender keeps listening in case the borrower missed its signature.
-      if (handshake?.role === "borrower") void sendQueue.then(() => stopListening()).then(update);
+      const role = handshake?.role;
+      if (agreement && role) safely(() => saveAgreement(agreement, role), undefined);
+      // Confirm once this phone has finished chirping (the lender still sends its
+      // signature), so the sound is heard and nobody moves the phones away mid-chirp.
+      void sendQueue.then(async () => {
+        // The borrower is done; the lender keeps listening in case the borrower missed its signature.
+        if (role === "borrower") await stopListening();
+        if (agreement && handshake?.phase === "agreed") {
+          confirmAgreed();
+          showSuccess(agreement);
+        }
+        update();
+      });
     }
+  }
+
+  /** Sound and vibration for "agreed". */
+  function confirmAgreed(): void {
+    feedbackFor("agreed", false);
+  }
+
+  /* ----- full-screen success panel ----- */
+
+  let successPanel: HTMLElement | null = null;
+
+  function closeSuccess(): void {
+    successPanel?.remove();
+    successPanel = null;
+  }
+
+  function downloadRecord(agreement: SignedAgreement): void {
+    const file = safely(() => recordFile(agreement), null);
+    if (!file) return;
+    const url = URL.createObjectURL(new Blob([file.json], { type: "application/json" }));
+    const link = h("a", { href: url, download: file.name }) as HTMLAnchorElement;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
+  function showSuccess(agreement: SignedAgreement): void {
+    closeSuccess();
+    const code = matchCode(agreement.termsBytes);
+    const done = button({ th: "เสร็จ", en: "Done" }, () => closeSuccess(), "success-button primary");
+    successPanel = h("div", { class: "success-panel", role: "dialog", "aria-modal": "true", "aria-labelledby": "success-title" },
+      h("div", { class: "success-content" },
+        h("div", { class: "success-tick", "aria-hidden": "true" }, "✓"),
+        h("h2", { id: "success-title", class: "success-title" }, bi(T.agreed)),
+        bi(agreementSummary(agreement.terms), "p", { class: "success-summary" }),
+        bi({ th: `รหัสยืนยัน ${code}`, en: `Match code ${code}` }, "p", { class: "success-code" }),
+        bi({ th: "ทั้งสองโทรศัพท์มีสัญญาที่ลงนามแล้ว", en: "Both phones now hold the signed agreement." }, "p", { class: "success-note" }),
+        h("div", { class: "success-actions" },
+          button({ th: "ดาวน์โหลดสัญญา", en: "Download" }, () => downloadRecord(agreement), "success-button"),
+          button({ th: "แสดง QR", en: "Show QR" }, () => {
+            closeSuccess();
+            screen.querySelector('[data-slot="export"]')?.scrollIntoView({ behavior: "smooth", block: "center" });
+          }, "success-button"),
+          button({ th: "สัญญาของฉัน", en: "My agreements" }, () => {
+            closeSuccess();
+            go("history");
+          }, "success-button"),
+          done)));
+    successPanel.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeSuccess();
+    });
+    document.body.append(successPanel);
+    done.focus();
   }
 
   function sendTerms(): void {
@@ -333,6 +397,7 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
   }
 
   function leave(): void {
+    closeSuccess();
     for (const cleanup of cleanups) cleanup();
     cleanups = [];
     form = null;
@@ -590,6 +655,10 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
       h("p", { class: "notice-line", "data-slot": "notice", role: "status" }),
       agreementText("agreed-text"),
       h("div", { class: "export-slot", "data-slot": "export" }),
+      h("p", { class: "status-line", "data-slot": "agreed-sending" }, bi({
+        th: "กำลังส่งลายเซ็นของเครื่องนี้… วางโทรศัพท์ไว้ใกล้กัน",
+        en: "Sending this phone's signature… keep the phones close.",
+      })),
       h("p", { class: "lender-listening", "data-slot": "lender-listening" }, bi({
         th: "ยังฟังอยู่ เผื่อผู้กู้ไม่ได้รับลายเซ็นของเครื่องนี้",
         en: "Still listening, in case the borrower missed this phone's signature.",
@@ -705,7 +774,8 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     if (phase === "agreed") {
       const agreement = signedAgreementOf(state);
       if (agreement) fillAgreed(agreement);
-      show("lender-listening", state.role === "lender" && listening);
+      show("lender-listening", state.role === "lender" && listening && !sending);
+      show("agreed-sending", sending);
     }
 
     const statusText = statusFor(state);
