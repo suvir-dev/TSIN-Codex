@@ -1,0 +1,101 @@
+.agreement-history {
+  display: grid;
+  gap: 0.9rem;
+  color: var(--text);
+}
+
+.agreement-history h2,
+.agreement-history h3 {
+  margin: 0;
+}
+
+.agreement-history h2 {
+  font-size: 1.25rem;
+}
+
+.history-bilingual {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.history-bilingual [lang="th"] {
+  font-weight: 600;
+}
+
+.history-bilingual [lang="en"] {
+  color: var(--muted);
+  font-size: 0.88em;
+}
+
+.agreement-history__list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.agreement-history__entry {
+  display: grid;
+  gap: 0.7rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  background: var(--panel);
+}
+
+.agreement-history__entry h3 {
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+}
+
+.agreement-history__details,
+.agreement-history__status,
+.agreement-history__empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.agreement-history__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.history-button {
+  min-width: 5rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.history-button--primary {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.history-button--danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.history-button:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+@media (max-width: 36rem) {
+  .agreement-history__actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .history-button {
+    min-width: 0;
+    padding-inline: 0.35rem;
+  }
+}
