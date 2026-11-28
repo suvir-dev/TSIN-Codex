@@ -13,6 +13,30 @@
   font-size: 1.25rem;
 }
 
+.agreement-history__search {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+
+.agreement-history__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.history-filter[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+
 .history-bilingual {
   display: inline-flex;
   flex-direction: column;
@@ -47,6 +71,54 @@
   font-size: 1rem;
 }
 
+.history-card-open {
+  display: grid;
+  gap: 0.45rem;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.2rem 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.history-card-open:focus-visible,
+.agreement-history__search:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.agreement-history__card-details {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.agreement-history__card-details strong,
+.agreement-history__amount {
+  color: var(--text);
+  font-size: 1.1rem;
+}
+
+.agreement-history__payment {
+  font-size: 0.88rem;
+}
+
+.agreement-history__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem;
+  border: 1px solid var(--danger);
+  border-radius: 0.7rem;
+  background: var(--panel);
+}
+
 .agreement-history__details,
 .agreement-history__status,
 .agreement-history__empty {
@@ -63,7 +135,7 @@
 
 .history-button {
   min-width: 5rem;
-  min-height: 2.75rem;
+  min-height: 3rem;
   padding: 0.5rem 0.85rem;
   border: 1px solid var(--line);
   border-radius: 0.65rem;
