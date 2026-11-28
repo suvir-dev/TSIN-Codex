@@ -2,14 +2,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { encodeTerms } from "./record";
 import { exportRecord, generateKeyPair, signTerms } from "./crypto";
-import { dayFromIsoDate, toHex } from "./types";
+import { dayFromIsoDate } from "./types";
 import type { SignedAgreement, Terms } from "./types";
 import { findRecordText, mountRecordChecker, mountRecordExport, recordFile } from "./export";
 
 const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
 
-function makeAgreement(): SignedAgreement {
+function makeAgreement(overrides: Partial<Terms> = {}): SignedAgreement {
   const terms: Terms = {
     agreementId: Uint8Array.from([0, 1, 2, 3, 4, 5, 6, 7]),
     createdAt: 1_798_000_000,
@@ -21,6 +21,7 @@ function makeAgreement(): SignedAgreement {
     daysBetween: 30,
     firstDueDate: dayFromIsoDate("2026-12-15")!,
     lateFee: 25,
+    ...overrides,
   };
   const termsBytes = encodeTerms(terms);
   const borrower = generateKeyPair();
@@ -50,30 +51,47 @@ afterEach(() => {
 });
 
 describe("recordFile and findRecordText", () => {
-  it("exports readable agreement fields and the signed record", () => {
+  it("exports the readable version 2 fields in plain-language order", () => {
     const agreement = makeAgreement();
     const file = recordFile(agreement);
     const json = JSON.parse(file.json);
     const record = exportRecord(agreement);
-    expect(file.name).toBe(`chirp-agreement-${toHex(agreement.terms.agreementId)}.json`);
+    expect(file.name).toMatch(/^chirp-agreement-\d{4}-\d{2}-\d{2}-มะลิ\.json$/);
+    expect(Object.keys(json)).toEqual([
+      "document", "status", "summary", "lender", "borrower", "amountLent", "totalInterest", "totalToRepay",
+      "realYearlyCost", "lateFee", "payments", "matchCode", "signedAt", "howToCheck", "fileVersion", "record",
+    ]);
     expect(json).toMatchObject({
-      format: "CHIRP1",
-      agreementId: "0001020304050607",
-      lenderName: "Somchai",
-      borrowerName: "มะลิ",
-      amount: 5_000,
-      amountBaht: "฿5,000",
-      firstDueDate: "2026-12-15",
-      dueDates: ["2026-12-15", "2027-01-14", "2027-02-13", "2027-03-15", "2027-04-14"],
-      totalRepaid: 5_500,
-      totalRepaidBaht: "฿5,500",
-      yearlyInterestRateFormatted: expect.stringMatching(/^\d+\.\d%$/),
+      document: "สัญญากู้ยืมเงิน Chirp / Chirp loan agreement",
+      status: "ลงนามแล้วทั้งสองฝ่าย / Signed by both people",
+      lender: "Somchai",
+      borrower: "มะลิ",
+      amountLent: "฿5,000",
+      totalInterest: "฿500",
+      totalToRepay: "฿5,500",
+      realYearlyCost: expect.stringMatching(/^about \d+\.\d% a year$/),
+      lateFee: "฿25 per late payment",
+      signedAt: expect.stringMatching(/^\d{1,2} [A-Z][a-z]{2} 2026, \d{2}:\d{2} Thailand time$/),
+      fileVersion: 2,
+      payments: [
+        { number: 1, dueDate: "2026-12-15", dueDateThai: "15 ธ.ค. 2569", amount: "฿1,100" },
+        { number: 2, dueDate: "2027-01-14", dueDateThai: "14 ม.ค. 2570", amount: "฿1,100" },
+        { number: 3, dueDate: "2027-02-13", dueDateThai: "13 ก.พ. 2570", amount: "฿1,100" },
+        { number: 4, dueDate: "2027-03-15", dueDateThai: "15 มี.ค. 2570", amount: "฿1,100" },
+        { number: 5, dueDate: "2027-04-14", dueDateThai: "14 เม.ย. 2570", amount: "฿1,100" },
+      ],
       matchCode: expect.stringMatching(/^\d{3} \d{3}$/),
-      lenderKeyLabel: expect.any(String),
-      borrowerKeyLabel: expect.any(String),
+      summary: { th: expect.stringContaining("Somchai"), en: expect.stringContaining("Somchai lent") },
+      howToCheck: { th: expect.stringContaining("ตรวจสอบบันทึก"), en: expect.stringContaining("Check a record") },
       record,
     });
     expect(file.json).toContain("\n  \"record\"");
+  });
+
+  it("keeps Thai borrower names and strips unsafe filename characters", () => {
+    const file = recordFile(makeAgreement({ borrowerName: "มะลิ/กู้:ทด" }));
+    expect(file.name).toMatch(/^chirp-agreement-\d{4}-\d{2}-\d{2}-มะลิกู้ทด\.json$/);
+    expect(file.name).not.toMatch(/[\\/:*?"<>|]/);
   });
 
   it("finds a record in pasted text and in JSON, and rejects text without one", () => {
@@ -86,6 +104,20 @@ describe("recordFile and findRecordText", () => {
 });
 
 describe("record export and checker", () => {
+  it("keeps file selection primary and opens paste as the secondary option", async () => {
+    const { container, clean } = mount();
+    const checker = mountRecordChecker(container);
+    const fileInput = container.querySelector<HTMLInputElement>("input[type=file]")!;
+    expect(fileInput.className).toContain("agreement-checker__file");
+    expect(container.querySelector<HTMLButtonElement>(".agreement-checker__choose")?.textContent).toContain("Choose a file");
+    expect(container.querySelector<HTMLTextAreaElement>("textarea")?.hidden).toBe(true);
+    container.querySelector(".agreement-checker__paste summary")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(container.querySelector<HTMLTextAreaElement>("textarea")?.hidden).toBe(false));
+    expect(container.querySelector<HTMLButtonElement>(".agreement-checker__paste button")?.hidden).toBe(false);
+    checker.destroy();
+    clean();
+  });
+
   it("renders a QR code and supports copy and JSON download", async () => {
     const { container, clean } = mount();
     const createObjectURL = vi.fn(() => "blob:test-record");
@@ -116,19 +148,22 @@ describe("record export and checker", () => {
     const { container, clean } = mount();
     const checker = mountRecordChecker(container);
     const textarea = container.querySelector("textarea")!;
-    const check = container.querySelector("button")!;
+    const pasteDetails = container.querySelector<HTMLDetailsElement>(".agreement-checker__paste")!;
+    pasteDetails.open = true;
+    textarea.hidden = false;
+    const check = container.querySelector<HTMLButtonElement>(".agreement-checker__paste button")!;
     textarea.value = exportRecord(agreement);
     check.click();
-    expect(container.querySelector('[role="status"]')?.textContent).toContain("Both signatures valid");
-    expect(container.querySelector(".agreement-checker__details")?.textContent).toContain("Somchai");
-    expect(container.querySelector(".agreement-checker__details")?.textContent).toContain("มะลิ");
+    expect(container.querySelector(".agreement-checker__card--success")?.textContent).toContain("Genuine and unchanged, signed by Somchai and มะลิ");
+    expect(container.querySelector(".agreement-checker__summary")?.textContent).toContain("Somchai lent");
+    expect(container.querySelector(".agreement-checker__identity-note")?.textContent).toContain("does not prove who the people really are");
+    expect(container.querySelector(".agreement-checker__full-terms")?.textContent).toContain("Somchai");
 
     const alteredSignature = agreement.borrowerSignature.slice();
     alteredSignature[0] ^= 1;
     textarea.value = exportRecord({ ...agreement, borrowerSignature: alteredSignature });
     check.click();
-    expect(container.querySelector('[role="status"]')?.textContent).toContain("borrower's signature doesn't match");
-    expect(container.querySelector('[role="status"]')?.textContent).toContain("ลายเซ็นของผู้กู้");
+    expect(container.querySelector(".agreement-checker__card--failure")?.textContent).toContain("This record was changed or is incomplete.");
     checker.destroy();
     clean();
   });
@@ -137,15 +172,21 @@ describe("record export and checker", () => {
     const { container, clean } = mount();
     const checker = mountRecordChecker(container);
     const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
-    const file = new File([JSON.stringify({ record: exportRecord(makeAgreement()) })], "loan.json", { type: "application/json" });
+    const choose = container.querySelector<HTMLButtonElement>(".agreement-checker__choose")!;
+    const clickFile = vi.spyOn(fileInput, "click");
+    choose.click();
+    expect(clickFile).toHaveBeenCalledOnce();
+    const file = new File([JSON.stringify({ format: "CHIRP1", record: exportRecord(makeAgreement()) })], "loan.json", { type: "application/json" });
     Object.defineProperty(fileInput, "files", { configurable: true, value: [file] });
     fileInput.dispatchEvent(new Event("change"));
-    await vi.waitFor(() => expect(container.querySelector('[role="status"]')?.textContent).toContain("Both signatures valid"));
+    await vi.waitFor(() => expect(container.querySelector(".agreement-checker__card--success")?.textContent).toContain("Genuine and unchanged"));
 
     const textarea = container.querySelector("textarea")!;
     textarea.value = "CHIRP1:abc";
-    container.querySelector("button")!.click();
-    expect(container.querySelector('[role="status"]')?.textContent).toContain("isn't a valid Chirp record");
+    container.querySelector<HTMLDetailsElement>(".agreement-checker__paste")!.open = true;
+    container.querySelector<HTMLTextAreaElement>("textarea")!.hidden = false;
+    container.querySelector<HTMLButtonElement>(".agreement-checker__paste button")!.click();
+    expect(container.querySelector(".agreement-checker__card--failure")?.textContent).toContain("This record was changed or is incomplete.");
     checker.destroy();
     clean();
   });

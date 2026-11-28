@@ -50,7 +50,7 @@
 
 .export-button {
   min-width: 7rem;
-  min-height: 2.75rem;
+  min-height: 3rem;
   padding: 0.65rem 1rem;
   border: 1px solid var(--line);
   border-radius: 0.75rem;
@@ -79,6 +79,79 @@
   color: var(--muted);
 }
 
+.agreement-checker__choose {
+  width: 100%;
+}
+
+.agreement-checker__file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.agreement-checker__paste > summary,
+.agreement-checker__full-terms > summary {
+  min-height: 3rem;
+  align-content: center;
+  cursor: pointer;
+}
+
+.agreement-checker__paste[open] {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.agreement-checker__card {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1rem;
+  border: 2px solid;
+  border-radius: 1rem;
+  line-height: 1.6;
+}
+
+.agreement-checker__card--success {
+  border-color: #4d9d67;
+  background: #10291b;
+  color: #e4ffeb;
+}
+
+.agreement-checker__card--failure {
+  border-color: #c94f61;
+  background: #351922;
+  color: #ffe7eb;
+}
+
+.agreement-checker__card > .export-bilingual > [lang="th"] {
+  font-size: 1.15rem;
+  font-weight: 750;
+}
+
+.agreement-checker__reason,
+.agreement-checker__summary,
+.agreement-checker__identity-note {
+  margin: 0;
+}
+
+.agreement-checker__full-terms {
+  display: grid;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid currentColor;
+}
+
+.agreement-checker__full-terms pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .agreement-checker__input {
   box-sizing: border-box;
   width: 100%;
@@ -91,13 +164,6 @@
   font: 0.9rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
   overflow-wrap: anywhere;
   resize: vertical;
-}
-
-.agreement-checker__file {
-  max-width: 100%;
-  min-height: 2.75rem;
-  color: var(--text);
-  font: inherit;
 }
 
 .agreement-checker__details {
@@ -136,6 +202,6 @@
 
   .export-button {
     width: 100%;
-    min-height: 2.9rem;
+    min-height: 3rem;
   }
 }
