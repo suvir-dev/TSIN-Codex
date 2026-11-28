@@ -58,7 +58,11 @@ export function createHoldButton(options: HoldButtonOptions): HoldButton {
 
   button.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
-    button.setPointerCapture?.(event.pointerId);
+    try {
+      button.setPointerCapture(event.pointerId);
+    } catch {
+      /* Capture is a nicety; the hold works without it. */
+    }
     start();
   });
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) button.addEventListener(type, cancel);

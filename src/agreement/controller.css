@@ -1,0 +1,155 @@
+/* The agreement flow. Phone-first; uses the colour variables on :root in style.css. */
+
+.agreement-app {
+  max-width: 560px;
+  margin: 1.25rem auto 2rem;
+}
+
+/* Thai first, English underneath and quieter. */
+.bi { display: inline-flex; flex-direction: column; gap: 0.1rem; }
+.bi > [lang="en"] { color: var(--muted); font-size: 0.86em; font-weight: 500; }
+p.bi, h1 .bi, h2 .bi { display: flex; }
+button .bi > [lang="en"], button.bi > [lang="en"] { color: inherit; opacity: 0.8; }
+
+.agreement-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  margin-bottom: 1rem; min-height: 44px;
+}
+.agreement-kicker { margin: 0; color: var(--accent); font-size: 0.8rem; font-weight: 650; }
+.this-phone { display: flex; align-items: center; gap: 0.5rem; margin: 0; color: var(--muted); font-size: 0.75rem; text-align: right; }
+.this-phone .bi { align-items: flex-end; }
+.this-phone code, .key-labels code {
+  padding: 0.2rem 0.45rem; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel-raised); color: var(--text); font-size: 0.8rem; letter-spacing: 0.04em;
+}
+
+.agreement-title { margin: 0 0 0.75rem; font-size: clamp(1.6rem, 6vw, 2.2rem); letter-spacing: -0.03em; line-height: 1.15; }
+.agreement-title .bi > [lang="en"] { font-size: 0.55em; letter-spacing: 0; }
+.agreement-lede { margin: 0 0 1.5rem; color: var(--muted); }
+.agreement-lede .bi > [lang="th"] { color: var(--text); }
+
+/* Home */
+.home-actions { display: grid; gap: 0.75rem; }
+.big-button {
+  display: flex; min-height: 92px; align-items: flex-start; justify-content: center; flex-direction: column;
+  padding: 1rem 1.25rem; border: 1px solid var(--line); border-radius: 14px;
+  background: linear-gradient(180deg, var(--panel-raised), var(--panel)); color: var(--text);
+  font-size: 1.35rem; font-weight: 700; text-align: left; cursor: pointer;
+}
+.big-button .bi > [lang="en"] { font-size: 0.65em; }
+.big-button.lend { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
+.big-button.receive { border-color: var(--cyan); box-shadow: inset 4px 0 0 var(--cyan); }
+.home-links { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-top: 1.25rem; }
+
+.link-button {
+  min-height: 44px; padding: 0.4rem 0; border: 0; background: none; color: var(--cyan);
+  font-size: 0.9rem; font-weight: 600; text-align: left; cursor: pointer;
+}
+.link-button .bi { flex-direction: row; gap: 0.4rem; align-items: baseline; }
+.back-button { display: inline-flex; align-items: center; gap: 0.4rem; }
+.back-button::before { content: "←"; font-size: 1.1rem; }
+.back-button .bi { flex-direction: row; gap: 0.35rem; align-items: baseline; }
+
+/* Cards and steps */
+.step-card {
+  margin-bottom: 1rem; padding: 1.1rem; border: 1px solid var(--line); border-radius: 12px;
+  background: linear-gradient(180deg, var(--panel-raised) 0%, var(--panel) 42%);
+}
+.step-card h2 { margin: 0 0 0.9rem; font-size: 1.1rem; }
+.step-card > p { margin: 0 0 0.9rem; }
+.tip, .mic-note { color: var(--muted); font-size: 0.85rem; }
+.agreement-app .button { margin: 0.25rem 0.5rem 0.25rem 0; }
+.agreement-app .button.primary { border-color: var(--accent); background: var(--accent); color: #141b0e; min-height: 52px; padding-inline: 1.2rem; font-size: 1rem; }
+.agreement-app .button.small { min-height: 36px; padding: 0.3rem 0.7rem; }
+.agreement-app .button .bi { align-items: center; }
+
+/* Hold to confirm */
+.hold-button {
+  position: relative; display: flex; width: 100%; min-height: 72px; margin-top: 1rem; overflow: hidden;
+  align-items: center; justify-content: center; flex-direction: column; gap: 0.2rem;
+  border: 1px solid var(--accent); border-radius: 14px; background: #2a3318; color: var(--text);
+  font-size: 1.15rem; font-weight: 700; cursor: pointer;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.hold-button:disabled { border-color: var(--line); background: var(--panel); color: var(--muted); cursor: not-allowed; }
+.hold-fill { position: absolute; inset: 0; width: 0; background: var(--accent); opacity: 0.85; }
+.hold-button.holding .hold-fill { width: 100%; transition: width var(--hold-ms) linear; }
+.hold-button.holding, .hold-button.confirmed { color: #141b0e; }
+.hold-button.confirmed .hold-fill { width: 100%; }
+.hold-label, .hold-hint { position: relative; }
+.hold-label { display: flex; flex-direction: column; align-items: center; }
+.hold-label [lang="en"] { font-size: 0.8em; opacity: 0.85; }
+.hold-hint { font-size: 0.72rem; font-weight: 500; opacity: 0.85; }
+
+/* Draft */
+.loan-summary { color: var(--accent); font-weight: 650; }
+.red-flags:empty { display: none; }
+.red-flag {
+  margin: 0 0 0.5rem; padding: 0.65rem 0.75rem 0.65rem 2.1rem; position: relative;
+  border: 1px solid var(--danger); border-radius: 10px; background: rgb(255 155 167 / 0.08); font-size: 0.9rem;
+}
+.red-flag::before { content: "⚠"; position: absolute; left: 0.7rem; top: 0.6rem; color: var(--danger); }
+.ai-slot:empty { display: none; }
+
+/* Match code */
+.match-code-block { margin: 0 0 1rem; padding: 0.9rem; border: 1px dashed var(--cyan); border-radius: 12px; text-align: center; }
+.match-code-label { justify-content: center; margin: 0; align-items: center; font-size: 0.8rem; }
+.match-code {
+  margin: 0.2rem 0; color: var(--cyan); font: 700 clamp(2.2rem, 11vw, 3rem) / 1.1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.08em; font-variant-numeric: tabular-nums;
+}
+.match-code-hint { justify-content: center; align-items: center; margin: 0; font-size: 0.85rem; }
+
+/* Status while chirping and listening */
+.handshake-status p { margin: 0 0 0.5rem; }
+.status-line { font-weight: 650; }
+.signal-line { color: var(--violet); font-size: 0.85rem; }
+.notice-line { color: var(--cyan); font-size: 0.85rem; }
+.error-line { color: var(--danger); font-size: 0.9rem; }
+.signal-line:empty, .notice-line:empty, .error-line:empty { display: none; }
+.airtime { position: relative; height: 26px; margin: 0.25rem 0 0.75rem; overflow: hidden; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); }
+.airtime-fill { position: absolute; inset: 0; width: 0; background: linear-gradient(90deg, var(--cyan), var(--accent)); }
+.airtime.running .airtime-fill { animation: airtime var(--airtime) linear forwards; }
+.airtime-seconds { position: relative; display: block; padding: 0 0.7rem; color: var(--text); font-size: 0.75rem; line-height: 24px; text-shadow: 0 0 3px var(--bg); }
+@keyframes airtime { to { width: 100%; } }
+.status-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
+
+/* Agreement text */
+.agreement-text-block { margin: 0 0 1rem; }
+.agreement-text-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; }
+.lang-tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.lang-tab { min-height: 40px; padding: 0.3rem 0.9rem; border: 0; background: var(--panel); color: var(--muted); font-weight: 650; cursor: pointer; }
+.lang-tab[aria-pressed="true"] { background: var(--cyan); color: #0c1119; }
+.agreement-text {
+  margin: 0; padding: 0.9rem; border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+  color: var(--text); font: 0.95rem/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; white-space: pre-wrap; word-break: break-word;
+}
+.speak-status { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.8rem; }
+.speak-status:empty { display: none; }
+
+/* Outcome */
+.agreed-card { border-color: var(--accent); }
+.agreed-badge, .mismatch-badge { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.75rem; font-size: 1.4rem; font-weight: 750; }
+.agreed-badge { color: var(--accent); }
+.mismatch-card { border-color: var(--danger); }
+.mismatch-badge { color: var(--danger); }
+.mismatch-reason { font-weight: 650; }
+.key-labels { display: grid; grid-template-columns: auto 1fr; gap: 0.4rem 0.75rem; align-items: center; margin: 0 0 1rem; }
+.key-labels dt, .key-labels dd { margin: 0; }
+.key-labels .bi { flex-direction: row; gap: 0.35rem; align-items: baseline; }
+.mine { margin-left: 0.4rem; font-size: 0.8rem; }
+.export-slot:empty { display: none; }
+.export-slot { margin: 0 0 1rem; }
+.record-text code { word-break: break-all; font-size: 0.75rem; }
+.lender-listening { color: var(--violet); font-size: 0.85rem; }
+
+/* Simulation */
+.simulation-log { padding-left: 1.2rem; }
+.simulation-log li { margin-bottom: 0.5rem; }
+.simulation-log li.ok::marker { color: var(--accent); }
+.simulation-log li.failed { color: var(--danger); }
+
+@media (prefers-reduced-motion: reduce) {
+  .hold-button.holding .hold-fill { transition-timing-function: steps(3); }
+  .airtime.running .airtime-fill { animation-timing-function: steps(10); }
+}

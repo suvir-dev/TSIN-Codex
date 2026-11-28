@@ -8,6 +8,7 @@ import type {
   SoundSettings,
 } from "./app/contracts";
 import { describeHearing, describeUndecoded } from "./app/feedback";
+import { mountAgreementApp } from "./agreement/controller";
 import { describeBand, send, sendBytes, simulate, startReceive, stopReceive } from "./lib/audio";
 import type { SampleImpairments } from "./lib/channel";
 import { AUDIBLE_BAND_START_HZ, MAX_BAND_START_HZ, ULTRASOUND_BAND_START_HZ, bandRange } from "./lib/wave";
@@ -90,7 +91,14 @@ function formatTime(timestamp: number): string {
   }).format(timestamp);
 }
 
-export function mountApp(root: HTMLElement, port?: ChirpPort): void {
+/** What the agreement flow needs from the Sound test section. */
+export interface SoundTestHandle {
+  settings(): SoundSettings;
+  /** Stops the Sound test's receiver if it's listening. */
+  releaseMicrophone(): Promise<void>;
+}
+
+export function mountApp(root: HTMLElement, port?: ChirpPort): SoundTestHandle {
   const form = requiredElement<HTMLFormElement>("#send-form");
   const messageInput = requiredElement<HTMLTextAreaElement>("#message");
   const byteCount = requiredElement<HTMLParagraphElement>("#byte-count");
@@ -419,8 +427,23 @@ export function mountApp(root: HTMLElement, port?: ChirpPort): void {
   }
 
   root.dataset.engineReady = String(Boolean(port));
+
+  return {
+    settings: soundSettings,
+    async releaseMicrophone() {
+      if (!port || !listening) return;
+      await port.stopReceive();
+      listening = false;
+      setReceiverState("stopped");
+    },
+  };
 }
 
 const appRoot = requiredElement<HTMLElement>("#app");
 
-mountApp(appRoot, audioPort);
+const soundTest = mountApp(appRoot, audioPort);
+mountAgreementApp(requiredElement<HTMLElement>("#agreement-app"), {
+  port: audioPort,
+  soundSettings: () => soundTest.settings(),
+  releaseMicrophone: () => soundTest.releaseMicrophone(),
+});

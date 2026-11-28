@@ -6,9 +6,9 @@
     <meta name="theme-color" content="#080c14" />
     <meta
       name="description"
-      content="Send short messages between nearby devices with sound."
+      content="Make an informal loan clear and tamper-proof: the terms and both signatures travel between two phones by sound."
     />
-    <title>Chirp — nearby, in sound</title>
+    <title>Chirp — loan agreements by sound</title>
   </head>
   <body>
     <div class="ambient ambient-one" aria-hidden="true"></div>
@@ -25,33 +25,23 @@
         </a>
         <div class="topbar-note">
           <span class="privacy-icon" aria-hidden="true">◎</span>
-          <span>Device to device</span>
+          <span>Phone to phone</span>
           <span class="topbar-divider" aria-hidden="true"></span>
-          <span>No network relay</span>
+          <span>No network needed to agree</span>
           <span class="topbar-divider" aria-hidden="true"></span>
           <span title="ggwave codec; both devices should show this">Decoder: ggwave</span>
         </div>
       </header>
 
       <main id="main" class="page-shell">
-        <section class="hero" aria-labelledby="page-title">
-          <div class="hero-copy">
-            <p class="eyebrow"><span class="eyebrow-dot"></span> Nearby communication, reimagined</p>
-            <h1 id="page-title">A little message.<br /><span>A different kind of signal.</span></h1>
-            <p class="hero-description">
-              Send a short note to a nearby device through high-frequency sound.
-              No accounts, no network, just a signal between you.
-            </p>
-          </div>
-          <div class="hero-orbit" aria-hidden="true">
-            <div class="orbit orbit-outer"></div>
-            <div class="orbit orbit-inner"></div>
-            <div class="orbit-core"><span class="orbit-wave">〰</span></div>
-            <span class="orbit-point point-a"></span>
-            <span class="orbit-point point-b"></span>
-          </div>
-        </section>
+        <section id="agreement-app" aria-label="Loan agreement"></section>
 
+        <details class="sound-test" id="sound-test">
+          <summary class="sound-test-summary">
+            <span lang="th">ทดสอบเสียง</span>
+            <span lang="en">Sound test: frequency band, text messages, and the signal simulator</span>
+          </summary>
+          <div class="sound-test-body">
         <section class="band-panel" aria-labelledby="band-title">
           <div class="simulator-intro band-intro">
             <div class="band-symbol" aria-hidden="true">≋</div>
@@ -202,6 +192,9 @@
             Simulator engine is not connected yet. No result has been run.
           </p>
         </section>
+
+          </div>
+        </details>
 
         <footer class="page-footer">
           <p><span class="footer-spark" aria-hidden="true">✳</span> High-frequency audio support varies by device. Chirp will show which parts are available.</p>
