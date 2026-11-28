@@ -89,6 +89,7 @@ export function mountSimulateView(
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
   const retryArea = element("div", "practice-run__retry");
+  retryArea.hidden = true;
   const start = button("เริ่มซ้อม", "Start practice run", "practice-button practice-button--primary");
   root.append(title, intro, summary, noisyLabel, timeline, matchCode, status, retryArea, start);
   container.replaceChildren(root);
@@ -107,6 +108,7 @@ export function mountSimulateView(
     matchCode.replaceChildren();
     status.replaceChildren();
     retryArea.replaceChildren();
+    retryArea.hidden = true;
     setStage(0, "active");
   };
 
@@ -147,6 +149,7 @@ export function mountSimulateView(
       if (outcome.ok) {
         status.replaceChildren(bilingual("ตกลงกันแล้ว ทั้งสองเครื่องมีบันทึกที่ลงนามตรงกัน", "Agreed. Both phones hold the same signed record."));
       } else if (noisyRoom) {
+        retryArea.hidden = false;
         retryArea.replaceChildren(
           bilingual("เสียงครั้งนี้ไปไม่ถึง ลองขยับโทรศัพท์ให้ใกล้กันแล้วส่งอีกครั้ง", "The chirp was missed. Move the phones closer, then send again."),
           button("ส่งอีกครั้ง", "Send again", "practice-button practice-button--primary"),
