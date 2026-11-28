@@ -1,0 +1,468 @@
+/** Browser audio adapter. Protocol and signal processing live in sibling modules. */
+
+import { ProtocolError } from "./protocol";
+import { impairSamples } from "./channel";
+import type { SampleImpairments } from "./channel";
+import {
+  AUDIBLE_BAND_START_HZ,
+  DEFAULT_WAVE_PROFILE,
+  GGWAVE_SAMPLE_RATE,
+  WaveReceiver,
+  bandRange,
+  encodeToWaveform,
+  loadGgwave,
+  receiveAll,
+} from "./wave";
+import type { WaveEvent, WaveProfile } from "./wave";
+
+export type AudioIOErrorCode =
+  | "audio-unsupported"
+  | "microphone-unsupported"
+  | "microphone-denied"
+  | "microphone-unavailable"
+  | "microphone-in-use"
+  | "receiver-already-running";
+
+export class AudioIOError extends Error {
+  constructor(
+    readonly code: AudioIOErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "AudioIOError";
+  }
+}
+
+export interface ReceiveStatus {
+  state: "listening" | "stopped" | "received" | "warning" | "error";
+  message: string;
+  code?: string;
+  sampleRate?: number;
+  trackSettings?: MediaTrackSettings;
+  warnings?: string[];
+}
+
+export interface ReceiveHandlers {
+  onMessage: (message: string) => void;
+  onStatus: (status: ReceiveStatus) => void;
+}
+
+/** Which frequency band to send or listen on; both devices must use the same one. */
+export interface SoundSettings {
+  bandStartHz: number;
+}
+
+export const DEFAULT_SOUND_SETTINGS: Readonly<SoundSettings> = Object.freeze({ bandStartHz: AUDIBLE_BAND_START_HZ });
+
+/** "15.0–19.3 kHz" style label for a band. */
+export function describeBand(bandStartHz: number): string {
+  const { low, high } = bandRange(bandStartHz);
+  return `${(low / 1000).toFixed(1)}–${(high / 1000).toFixed(1)} kHz`;
+}
+
+export interface SimulateResult {
+  decodedText: string;
+  passed: boolean;
+  error?: string;
+}
+
+interface CaptureSession {
+  stream: MediaStream;
+  context: AudioContext;
+  source: MediaStreamAudioSourceNode;
+  processor: AudioWorkletNode;
+  silentGain: GainNode;
+  handlers: ReceiveHandlers;
+  trackSettings: MediaTrackSettings;
+  receiver: WaveReceiver;
+  messagesReceived: number;
+  /** Raw audio kept only when capture saving is enabled for debugging. */
+  savedChunks: Float32Array[] | null;
+  savedSamples: number;
+}
+
+interface PendingStart {
+  context: AudioContext;
+  handlers: ReceiveHandlers;
+  stream?: MediaStream;
+  cancelled: boolean;
+}
+
+/** Longest recording kept for `?save-captures` debugging. */
+const MAX_SAVED_SECONDS = 120;
+let activeCapture: CaptureSession | null = null;
+let pendingStart: PendingStart | null = null;
+
+type AudioContextConstructor = typeof AudioContext;
+
+function getAudioContextConstructor(): AudioContextConstructor {
+  if (typeof window === "undefined") {
+    throw new AudioIOError("audio-unsupported", "Browser audio is only available in a web page.");
+  }
+  const browserWindow = window as Window & {
+    AudioContext?: AudioContextConstructor;
+    webkitAudioContext?: AudioContextConstructor;
+  };
+  const constructor = browserWindow.AudioContext ?? browserWindow.webkitAudioContext;
+  if (!constructor) {
+    throw new AudioIOError("audio-unsupported", "This browser does not support Web Audio.");
+  }
+  return constructor;
+}
+
+function stopTracks(stream: MediaStream): void {
+  for (const track of stream.getTracks()) track.stop();
+}
+
+function notifyStatus(handlers: ReceiveHandlers, status: ReceiveStatus): void {
+  try { handlers.onStatus(status); } catch { /* Status rendering must not break capture cleanup. */ }
+}
+
+function closeContext(context: AudioContext): void {
+  if (context.state !== "closed") void context.close().catch(() => undefined);
+}
+
+function browserError(error: unknown): { code: AudioIOErrorCode; message: string } {
+  const name = typeof error === "object" && error !== null && "name" in error
+    ? String((error as { name: unknown }).name)
+    : "";
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    return { code: "microphone-denied", message: "Microphone access was denied. Allow it in browser settings and try again." };
+  }
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+    return { code: "microphone-unavailable", message: "No microphone was found. Connect a microphone and try again." };
+  }
+  if (name === "NotReadableError" || name === "TrackStartError") {
+    return { code: "microphone-in-use", message: "The microphone could not be opened. It may be in use by another app." };
+  }
+  return {
+    code: "microphone-unsupported",
+    message: error instanceof Error ? error.message : "The browser could not start microphone capture.",
+  };
+}
+
+function processingWarnings(settings: MediaTrackSettings): string[] {
+  const warnings: string[] = [];
+  const controls: Array<[keyof MediaTrackSettings, string]> = [
+    ["echoCancellation", "Echo cancellation"],
+    ["noiseSuppression", "Noise suppression"],
+    ["autoGainControl", "Automatic gain control"],
+  ];
+  for (const [key, label] of controls) {
+    if (settings[key] === true) {
+      warnings.push(`${label} is still enabled and may change the received tones.`);
+    }
+  }
+  return warnings;
+}
+
+function playbackDrainMs(context: AudioContext): number {
+  const contextWithOutputLatency = context as AudioContext & { outputLatency?: number };
+  const baseLatency = Number.isFinite(context.baseLatency) ? context.baseLatency : 0;
+  const outputLatency = Number.isFinite(contextWithOutputLatency.outputLatency)
+    ? contextWithOutputLatency.outputLatency!
+    : 0;
+  return Math.min(1_500, Math.ceil((baseLatency + outputLatency + 0.05) * 1000));
+}
+
+/**
+ * Capture saving is a development aid, enabled with `?save-captures` on the
+ * local dev server only; production builds remove it entirely.
+ */
+function captureSavingEnabled(): boolean {
+  return import.meta.env.DEV && typeof location !== "undefined" && new URLSearchParams(location.search).has("save-captures");
+}
+
+async function saveCapture(samples: Float32Array, sampleRate: number): Promise<void> {
+  try {
+    await fetch(`/__chirp/capture?sampleRate=${sampleRate}&label=receiver`, { method: "POST", body: samples.slice().buffer });
+  } catch {
+    /* Saving only works on the local dev server; ignore failures elsewhere. */
+  }
+}
+
+/** Plays one message. Call from a direct user action so browsers can resume audio. */
+export async function send(
+  text: string,
+  settings: SoundSettings = DEFAULT_SOUND_SETTINGS,
+  profile: WaveProfile = DEFAULT_WAVE_PROFILE,
+): Promise<void> {
+  const samples = await encodeToWaveform(text, profile, settings.bandStartHz);
+  const AudioContextClass = getAudioContextConstructor();
+  const context = new AudioContextClass();
+  try {
+    await context.resume();
+    if (context.state !== "running") {
+      throw new AudioIOError("audio-unsupported", "The browser could not start audio playback.");
+    }
+    // ggwave renders at 48 kHz; Web Audio resamples the buffer to the device rate.
+    const buffer = context.createBuffer(1, samples.length, GGWAVE_SAMPLE_RATE);
+    buffer.getChannelData(0).set(samples);
+
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    await new Promise<void>((resolve, reject) => {
+      const timeout = window.setTimeout(
+        () => reject(new AudioIOError("audio-unsupported", "Audio playback did not finish.")),
+        Math.ceil((samples.length / GGWAVE_SAMPLE_RATE) * 1000) + 5_000,
+      );
+      source.onended = () => {
+        window.clearTimeout(timeout);
+        resolve();
+      };
+      try {
+        source.start();
+      } catch (error) {
+        window.clearTimeout(timeout);
+        source.disconnect();
+        reject(error);
+      }
+    });
+    await new Promise((resolve) => window.setTimeout(resolve, playbackDrainMs(context)));
+    source.disconnect();
+  } catch (error) {
+    closeContext(context);
+    throw error;
+  }
+  closeContext(context);
+}
+
+function reportEvents(session: CaptureSession, events: WaveEvent[]): void {
+  for (const event of events) {
+    if (event.type === "message") {
+      session.messagesReceived += 1;
+      try { session.handlers.onMessage(event.text); } catch { /* UI errors must not stop capture. */ }
+      notifyStatus(session.handlers, {
+        state: "received",
+        message: "Message received and checksum verified.",
+        sampleRate: session.context.sampleRate,
+        trackSettings: session.trackSettings,
+      });
+    } else {
+      notifyStatus(session.handlers, {
+        state: "warning",
+        code: event.code,
+        message: event.message,
+        sampleRate: session.context.sampleRate,
+        trackSettings: session.trackSettings,
+      });
+    }
+  }
+}
+
+/** Starts explicit microphone capture. Messages are decoded and reported while listening. */
+export async function startReceive(
+  handlers: ReceiveHandlers,
+  settings: SoundSettings = DEFAULT_SOUND_SETTINGS,
+): Promise<void> {
+  if (activeCapture || pendingStart) {
+    const error = new AudioIOError("receiver-already-running", "The receiver is already listening.");
+    notifyStatus(handlers, { state: "error", code: error.code, message: error.message });
+    throw error;
+  }
+  if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+    const error = new AudioIOError("microphone-unsupported", "This browser cannot access a microphone. Try a recent browser over HTTPS or localhost.");
+    notifyStatus(handlers, { state: "error", code: error.code, message: error.message });
+    throw error;
+  }
+
+  let context: AudioContext;
+  try {
+    const AudioContextClass = getAudioContextConstructor();
+    // ggwave decodes at 48 kHz; ask the browser to capture at that rate.
+    try {
+      context = new AudioContextClass({ sampleRate: GGWAVE_SAMPLE_RATE });
+    } catch {
+      context = new AudioContextClass();
+    }
+  } catch (error) {
+    const result = browserError(error);
+    notifyStatus(handlers, { state: "error", code: result.code, message: result.message });
+    throw error;
+  }
+
+  const pending: PendingStart = { context, handlers, cancelled: false };
+  pendingStart = pending;
+  // Start/resume while still in the explicit click handler, before awaiting permission.
+  const resumePromise = context.resume().catch(() => undefined);
+  void loadGgwave().catch(() => undefined);
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: { ideal: false },
+        noiseSuppression: { ideal: false },
+        autoGainControl: { ideal: false },
+      },
+      video: false,
+    });
+    pending.stream = stream;
+    if (pendingStart !== pending || pending.cancelled) {
+      stopTracks(stream);
+      closeContext(context);
+      return;
+    }
+
+    await resumePromise;
+    if (context.state !== "running") {
+      throw new AudioIOError("audio-unsupported", "The browser did not start microphone audio processing. Try pressing Listen again.");
+    }
+    const track = stream.getAudioTracks()[0];
+    if (!track) throw new AudioIOError("microphone-unavailable", "The selected input has no audio track.");
+    const trackSettings = typeof track.getSettings === "function" ? track.getSettings() : {};
+    const receiver = await WaveReceiver.create(context.sampleRate, settings.bandStartHz);
+
+    if (!context.audioWorklet || typeof AudioWorkletNode === "undefined") {
+      throw new AudioIOError("microphone-unsupported", "This browser does not support AudioWorklet microphone capture.");
+    }
+    await context.audioWorklet.addModule(new URL("./pcm-capture-worklet.js", import.meta.url));
+    if (pendingStart !== pending || pending.cancelled) {
+      receiver.close();
+      stopTracks(stream);
+      closeContext(context);
+      return;
+    }
+
+    const source = context.createMediaStreamSource(stream);
+    const processor = new AudioWorkletNode(context, "chirp-pcm-capture", {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+      channelCount: 1,
+      channelCountMode: "explicit",
+    });
+    const silentGain = context.createGain();
+    silentGain.gain.value = 0;
+    const session: CaptureSession = {
+      stream,
+      context,
+      source,
+      processor,
+      silentGain,
+      handlers,
+      trackSettings,
+      receiver,
+      messagesReceived: 0,
+      savedChunks: captureSavingEnabled() ? [] : null,
+      savedSamples: 0,
+    };
+
+    processor.port.onmessage = (event: MessageEvent<Float32Array>) => {
+      if (activeCapture !== session || !(event.data instanceof Float32Array)) return;
+      if (session.savedChunks && session.savedSamples < context.sampleRate * MAX_SAVED_SECONDS) {
+        session.savedChunks.push(event.data);
+        session.savedSamples += event.data.length;
+      }
+      reportEvents(session, session.receiver.push(event.data));
+    };
+
+    source.connect(processor);
+    processor.connect(silentGain);
+    silentGain.connect(context.destination);
+    activeCapture = session;
+    pendingStart = null;
+
+    const warnings = processingWarnings(trackSettings);
+    notifyStatus(handlers, {
+      state: warnings.length > 0 ? "warning" : "listening",
+      message: warnings.length > 0
+        ? "Listening, but browser audio processing may affect the tones."
+        : `Listening on ${describeBand(settings.bandStartHz)}. Messages appear here as soon as they are decoded.`,
+      sampleRate: context.sampleRate,
+      trackSettings,
+      warnings,
+    });
+  } catch (error) {
+    if (pendingStart === pending) pendingStart = null;
+    if (pending.cancelled) return;
+    if (pending.stream) stopTracks(pending.stream);
+    closeContext(context);
+    const result = error instanceof AudioIOError || error instanceof ProtocolError
+      ? { code: error.code, message: error.message }
+      : browserError(error);
+    notifyStatus(handlers, { state: "error", code: result.code, message: result.message });
+    throw error instanceof Error ? error : new Error(result.message);
+  }
+}
+
+function finishCapture(session: CaptureSession): void {
+  if (activeCapture !== session) return;
+  activeCapture = null;
+  session.processor.port.onmessage = null;
+  try { session.source.disconnect(); } catch { /* already disconnected */ }
+  try { session.processor.disconnect(); } catch { /* already disconnected */ }
+  try { session.silentGain.disconnect(); } catch { /* already disconnected */ }
+  stopTracks(session.stream);
+  const sampleRate = session.context.sampleRate;
+  closeContext(session.context);
+
+  reportEvents(session, session.receiver.close());
+  if (import.meta.env.DEV && session.savedChunks && session.savedSamples > 0) {
+    const samples = new Float32Array(session.savedSamples);
+    let offset = 0;
+    for (const chunk of session.savedChunks) {
+      samples.set(chunk.subarray(0, Math.min(chunk.length, samples.length - offset)), offset);
+      offset += chunk.length;
+      if (offset >= samples.length) break;
+    }
+    void saveCapture(samples, sampleRate);
+  }
+  const count = session.messagesReceived;
+  notifyStatus(session.handlers, {
+    state: "stopped",
+    message: count === 0
+      ? "Stopped listening. No message was detected."
+      : `Stopped listening. ${count} message${count === 1 ? "" : "s"} received.`,
+    sampleRate,
+    trackSettings: session.trackSettings,
+  });
+}
+
+/** Stops active or pending microphone startup. */
+export function stopReceive(): void {
+  if (activeCapture) {
+    finishCapture(activeCapture);
+    return;
+  }
+  if (pendingStart) {
+    const pending = pendingStart;
+    pendingStart = null;
+    pending.cancelled = true;
+    if (pending.stream) stopTracks(pending.stream);
+    closeContext(pending.context);
+    notifyStatus(pending.handlers, { state: "stopped", message: "Microphone startup was cancelled." });
+  }
+}
+
+/** Runs the same ggwave encode and streaming decode path without audio hardware. */
+export async function simulate(
+  text: string,
+  impairments: SampleImpairments = {},
+  settings: SoundSettings = DEFAULT_SOUND_SETTINGS,
+  profile: WaveProfile = DEFAULT_WAVE_PROFILE,
+): Promise<SimulateResult> {
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  try {
+    const transmitted = await encodeToWaveform(text, profile, settings.bandStartHz);
+    const received = impairSamples(transmitted, GGWAVE_SAMPLE_RATE, impairments);
+    const events = await receiveAll(received, GGWAVE_SAMPLE_RATE, 1024, settings.bandStartHz);
+    const message = events.find((event) => event.type === "message");
+    if (message?.type === "message") {
+      return message.text === text
+        ? { decodedText: message.text, passed: true }
+        : { decodedText: message.text, passed: false, error: "The decoded message did not match the original text." };
+    }
+    const failure = events.find((event) => event.type === "error");
+    return {
+      decodedText: "",
+      passed: false,
+      error: failure?.type === "error" ? failure.message : "No message was decoded from the simulated audio.",
+    };
+  } catch (error) {
+    return {
+      decodedText: "",
+      passed: false,
+      error: error instanceof Error ? error.message : "The simulator could not decode this message.",
+    };
+  }
+}

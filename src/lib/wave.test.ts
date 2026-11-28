@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ProtocolError } from "./protocol";
 import { impairSamples } from "./channel";
+import { simulate } from "./audio";
 import {
   AUDIBLE_BAND_START_HZ,
   BAND_WIDTH_HZ,
@@ -100,6 +101,14 @@ describe("ggwave encode and decode", () => {
     expect((heardAt - end) / SR).toBeLessThan(0.5);
   });
 
+  it("releases ggwave instances, so repeated simulations keep working", async () => {
+    for (let run = 0; run < 6; run += 1) {
+      await expect(simulate(`run ${run}`)).resolves.toEqual({ decodedText: `run ${run}`, passed: true });
+    }
+    const failure = await simulate("x".repeat(129));
+    expect(failure.passed).toBe(false);
+    expect(failure.error).toContain("128");
+  });
 });
 
 describe("frame alignment", () => {
@@ -175,6 +184,12 @@ describe("frequency bands", () => {
     );
   });
 
+  it("simulates on the chosen band", async () => {
+    await expect(simulate("simulated ultrasound", {}, { bandStartHz: ULTRASOUND_BAND_START_HZ })).resolves.toEqual({
+      decodedText: "simulated ultrasound",
+      passed: true,
+    });
+  });
 });
 
 describe("ggwave through realistic channels", () => {
