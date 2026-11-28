@@ -36,6 +36,7 @@ describe("mountSimulateView", () => {
     });
     const container = document.createElement("div");
     const view = mountSimulateView(container, { terms: exampleTerms(1_798_000_000) });
+    expect(container.querySelector(".practice-run__retry")?.hasAttribute("hidden")).toBe(true);
     const stageLabels = [...container.querySelectorAll(".practice-run__wording")].map((stage) => stage.textContent);
     expect(stageLabels).toEqual([
       expect.stringContaining("Terms sent"),
@@ -55,6 +56,7 @@ describe("mountSimulateView", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(container.textContent).toContain("Agreed. Both phones hold the same signed record.");
     expect(stages.map((stage) => stage.dataset.state)).toEqual(["complete", "complete", "complete", "complete", "complete"]);
+    expect(container.querySelector(".practice-run__retry")?.hasAttribute("hidden")).toBe(true);
     expect(vi.mocked(simulateAgreement)).toHaveBeenCalledOnce();
     view.destroy();
   });
@@ -79,12 +81,14 @@ describe("mountSimulateView", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(container.textContent).toContain("The chirp was missed.");
     expect(container.querySelectorAll(".practice-run__stage")[1].getAttribute("data-state")).toBe("failed");
+    expect(container.querySelector(".practice-run__retry")?.hasAttribute("hidden")).toBe(false);
     const retry = [...container.querySelectorAll<HTMLButtonElement>("button")]
       .find((button) => button.textContent?.includes("Send again"));
     expect(retry).toBeDefined();
     retry!.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(container.textContent).toContain("Agreed. Both phones hold the same signed record.");
+    expect(container.querySelector(".practice-run__retry")?.hasAttribute("hidden")).toBe(true);
     expect(simulateAgreement).toHaveBeenCalledTimes(2);
     view.destroy();
   });
