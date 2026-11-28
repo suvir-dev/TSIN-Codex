@@ -51,6 +51,15 @@ const OLD_KEEP_MIC_KEY = "chirp.keepMicOpen";
 const SLOW_RESTART_MS = 1_500;
 /** Pause after closing the microphone so the phone moves audio back to the loudspeaker. */
 const MIC_RELEASE_MS = 350;
+/**
+ * An automatic reply (the lender's signature) waits this long, so the other
+ * phone, which has just finished its own chirp, has its microphone back on
+ * before the reply's start marker plays.
+ */
+const REPLY_DELAY_MS = 2_500;
+/** The borrower re-sends its signature if the lender hasn't answered this long after it was sent. */
+const ANSWER_WAIT_MS = 22_000;
+const MAX_AUTO_RESENDS = 2;
 
 /* ---------- small DOM helpers ---------- */
 
@@ -195,7 +204,7 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
       await port.startReceive(
         {
           onMessage: () => {},
-          onData: (bytes) => apply(step(requireHandshake(), { type: "heard", bytes })),
+          onData: (bytes) => apply(step(requireHandshake(), { type: "heard", bytes }), { automatic: true }),
           onStatus: (state, detail) => {
             if (state === "error") {
               listening = false;
@@ -235,8 +244,12 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
   }
 
   /** Chirps one message, in order with any others. */
-  function chirp(bytes: Uint8Array): Promise<void> {
-    sendQueue = sendQueue.then(() => chirpNow(bytes)).catch(() => undefined);
+  /** Chirps one message, in order with any others; `delayMs` first gives the other phone time to listen. */
+  function chirp(bytes: Uint8Array, delayMs = 0): Promise<void> {
+    sendQueue = sendQueue
+      .then(() => (delayMs > 0 ? new Promise<void>((resolve) => window.setTimeout(resolve, delayMs)) : undefined))
+      .then(() => chirpNow(bytes))
+      .catch(() => undefined);
     return sendQueue;
   }
 
@@ -281,6 +294,7 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
   }
 
   function showSignal(signal: ReceiverSignal): void {
+    hearingSound = signal.kind === "hearing";
     if (signal.kind === "hearing") signalLine = describeHearing(signal.snrDb, signal.chirpLike, describeBand(settings().bandStartHz));
     else if (signal.kind === "undecoded") {
       const text = describeUndecoded(signal, describeBand(settings().bandStartHz), settings().bandStartHz);
@@ -297,6 +311,40 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     return handshake;
   }
 
+  /* ----- borrower: re-send the signature if the lender's answer doesn't arrive ----- */
+
+  let hearingSound = false;
+  let answerTimer: number | undefined;
+  let autoResends = 0;
+
+  function clearAnswerWait(): void {
+    window.clearTimeout(answerTimer);
+    answerTimer = undefined;
+  }
+
+  /** After the borrower's signature has been chirped, wait for the lender; re-send if nothing comes. */
+  function waitForAnswer(delayMs = ANSWER_WAIT_MS): void {
+    clearAnswerWait();
+    answerTimer = window.setTimeout(() => {
+      const state = handshake;
+      if (!state || state.phase !== "waiting-for-lender" || !state.lastSent) return;
+      // Never talk over the other phone: try again shortly if sound is arriving or this phone is busy.
+      if (hearingSound || sending) {
+        waitForAnswer(5_000);
+        return;
+      }
+      if (autoResends >= MAX_AUTO_RESENDS) {
+        notice = { th: "ยังไม่ได้ยินโทรศัพท์ของผู้ให้กู้ วางโทรศัพท์ให้ใกล้กันแล้วแตะ ส่งอีกครั้ง", en: "Still no answer from the lender's phone. Hold the phones closer, then tap Send again." };
+        update();
+        return;
+      }
+      autoResends += 1;
+      notice = { th: "ยังไม่ได้ยินผู้ให้กู้ จึงส่งลายเซ็นของคุณอีกครั้งโดยอัตโนมัติ", en: "No answer from the lender yet, so this phone is sending your signature again." };
+      void chirp(state.lastSent).then(() => waitForAnswer());
+      update();
+    }, delayMs);
+  }
+
   function begin(role: SignerRole): void {
     handshake = createHandshake(role, keys);
     notice = null;
@@ -308,13 +356,15 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
     }
   }
 
-  function apply(result: HandshakeStep): void {
+  /** `automatic`: the step came from something heard, so any reply waits for the other phone to listen. */
+  function apply(result: HandshakeStep, { automatic = false } = {}): void {
     const before: Phase | undefined = handshake?.phase;
     handshake = result.state;
     // A new step makes older notices stale.
     if (before !== handshake.phase) notice = null;
     if (result.notices.length > 0) notice = result.notices[result.notices.length - 1];
-    for (const message of result.send) void chirp(message);
+    for (const message of result.send) void chirp(message, automatic ? REPLY_DELAY_MS : 0);
+    if (handshake.phase !== "waiting-for-lender") clearAnswerWait();
     // A chirp is queued right now: keep effect sounds out of its way.
     if (before !== handshake.phase) onPhaseChange(handshake.phase, sending || result.send.length > 0);
     update();
@@ -379,7 +429,9 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
         h("h2", { id: "success-title", class: "success-title" }, bi(T.agreed)),
         bi(agreementSummary(agreement.terms), "p", { class: "success-summary" }),
         bi({ th: `รหัสยืนยัน ${code}`, en: `Match code ${code}` }, "p", { class: "success-code" }),
-        bi({ th: "ทั้งสองโทรศัพท์มีสัญญาที่ลงนามแล้ว", en: "Both phones now hold the signed agreement." }, "p", { class: "success-note" }),
+        bi(handshake?.role === "lender"
+          ? { th: "ตรวจดูว่าโทรศัพท์ของผู้กู้ขึ้นว่า ตกลงกันแล้ว ด้วย ถ้ายังไม่ขึ้น ให้เปิดหน้านี้ไว้ โทรศัพท์เครื่องนี้จะตอบกลับให้อัตโนมัติ", en: "Check that the borrower's phone also shows Agreed. If it doesn't, keep this screen open: this phone answers again automatically." }
+          : { th: "ทั้งสองโทรศัพท์มีสัญญาที่ลงนามแล้ว", en: "Both phones now hold the signed agreement." }, "p", { class: "success-note" }),
         h("div", { class: "success-actions" },
           button({ th: "ดาวน์โหลดสัญญา", en: "Download" }, () => downloadRecord(agreement), "success-button"),
           button({ th: "แสดง QR", en: "Show QR" }, () => {
@@ -423,6 +475,8 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
 
   function leave(): void {
     closeSuccess();
+    clearAnswerWait();
+    autoResends = 0;
     for (const cleanup of cleanups) cleanup();
     cleanups = [];
     form = null;
@@ -669,7 +723,11 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
           // The iPhone haptic only fires inside a real tap, so play it as the finger lifts.
           onRelease: () => safely(() => hapticTap(), undefined),
           onConfirm: () => {
-            if (handshake) apply(step(handshake, { type: "sign" }));
+            if (!handshake) return;
+            apply(step(handshake, { type: "sign" }));
+            autoResends = 0;
+            // Once the signature has been chirped, wait for the lender's answer and re-send if it doesn't come.
+            void sendQueue.then(() => waitForAnswer());
           },
         }).element),
       h("section", { class: "step-card", "data-slot": "listening" }, statusArea()),
@@ -773,9 +831,10 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
         en: "Sending this phone's signature… keep the phones close.",
       })),
       h("p", { class: "lender-listening", "data-slot": "lender-listening" }, bi({
-        th: "ยังฟังอยู่ เผื่อผู้กู้ไม่ได้รับลายเซ็นของเครื่องนี้",
-        en: "Still listening, in case the borrower missed this phone's signature.",
+        th: "ยังฟังอยู่ เผื่อผู้กู้ไม่ได้รับลายเซ็นของเครื่องนี้ เปิดหน้านี้ไว้จนกว่าโทรศัพท์ของผู้กู้จะขึ้นว่า ตกลงกันแล้ว",
+        en: "Still listening, in case the borrower missed this phone's signature. Keep this screen open until the borrower's phone shows Agreed.",
       })),
+      h("div", { class: "status-actions", "data-slot": "agreed-actions" }),
       button(T.done, () => go("home"), "button primary"));
   }
 
@@ -880,6 +939,13 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
       if (agreement) fillAgreed(agreement);
       show("lender-listening", state.role === "lender" && listening && !sending);
       show("agreed-sending", sending);
+      const agreedActions = screen.querySelector<HTMLElement>('[data-slot="agreed-actions"]');
+      if (agreedActions) {
+        agreedActions.replaceChildren();
+        if (state.role === "lender" && !listening && !sending && !micBusy && tapToListen) {
+          agreedActions.append(button({ th: "แตะเพื่อฟังต่อ", en: "Tap to keep listening" }, () => void startListening(), "button primary"));
+        }
+      }
     }
 
     const statusText = statusFor(state);
@@ -898,7 +964,10 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
       }
       if (tapToListen) actions.append(button({ th: "แตะเพื่อฟังต่อ", en: "Tap to keep listening" }, () => void startListening(), "button primary"));
       if ((phase === "terms-sent" || phase === "waiting-for-lender") && !sending && state.lastSent) {
-        actions.append(button(T.sendAgain, () => apply(step(requireHandshake(), { type: "send-again" }))));
+        actions.append(button(T.sendAgain, () => {
+          apply(step(requireHandshake(), { type: "send-again" }));
+          if (handshake?.phase === "waiting-for-lender") void sendQueue.then(() => waitForAnswer());
+        }));
       }
       if (phase !== "agreed" && phase !== "mismatch" && (phase !== "waiting-for-terms" || listening)) {
         actions.append(button(T.startOver, () => go(view), "link-button"));
