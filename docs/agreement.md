@@ -13,6 +13,8 @@ This document is the reference for the messages, the signing rules, and the hand
 
 Nothing needs a network connection except the optional AI step.
 
+**Language.** Each phone shows Thai or English, chosen on first launch (`src/agreement/lang.ts`). The agreement text is rendered in both languages from the signed record, so the two phones can use different languages and still hold the same agreement.
+
 ## Interest and the payment schedule (a form helper only)
 
 The lender doesn't type the amount per payment. They enter the amount, an interest rate (% per month or % per year), how long to repay (days, weeks or months), and how often to pay (chips: daily, weekly, every 2 weeks, monthly, or once at the end). The form works out the schedule (`src/agreement/schedule.ts`) with simple, flat interest, the way informal Thai loans are usually quoted:

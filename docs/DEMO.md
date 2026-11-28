@@ -13,9 +13,11 @@ Use two phones with Chirp open in their browsers. The sound agreement itself is 
 
 ## Agree on a loan
 
-1. On the lender's phone, tap **Lend money**. Enter the names, the amount, the interest rate (per month or per year), how long to repay, and how often to pay (tap a chip). The summary card shows the payments, the total, the interest in baht and the real yearly cost. For the pitch, use **Try an example** if you want to move quickly.
+The first time each phone opens Chirp, it asks for **ภาษาไทย** or **English**. To change it later, use the switch at the top of the home screen. The two phones may use different languages.
+
+1. On the lender's phone, tap the green **Lend money** card. Enter the names, the amount, the interest rate (per month or per year), how long to repay, and how often to pay (tap a chip). The summary card shows the payments, the total, the interest in baht and the real yearly cost. For the pitch, use **Try an example** if you want to move quickly.
 2. To demonstrate AI entry, describe the loan in Thai or English in the lender's describe-the-deal panel, by typing or recording. Review and correct every filled field before sending. This step needs the deployed app's AI endpoint and a configured API key.
-3. On the borrower's phone, tap **Receive an agreement**, then **Start listening** and allow microphone access when the browser asks.
+3. On the borrower's phone, tap the blue **Receive an agreement** card, then **Start listening** and allow microphone access when the browser asks.
 4. On the lender's phone, hold **Send to borrower** until it completes. Keep the phones still while the terms chirp across.
 5. The borrower checks every term, any warning, and the six-digit match code. Compare the code on both screens. If the codes differ or either person disagrees with a term, do not sign; go back and start again with corrected terms.
 6. If everything is understood and accepted, the borrower holds **Sign** until it completes. The lender checks the borrower's signature and chirps its own signature back. Keep the phones close and wait for both screens to show **Agreed**.

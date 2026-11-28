@@ -4,6 +4,8 @@ Chirp is a mobile website that makes informal loans between people clear and tam
 
 ## Loan agreements
 
+The app opens in **Thai or English**. Each phone chooses once, and every screen then shows that language only; the ไทย / English switch on the home screen changes it. The two phones can use different languages: the signed agreement is the same either way.
+
 1. **Lend money.** The lender types or says the deal in Thai or English, and the AI fills in the terms form: the amount, an interest rate (per month or per year), how long and how often to repay. The form works out the payments and shows the interest in baht and the real yearly cost. Only the resulting amounts are sent and signed, never the rate. The lender checks and edits every field. Red flags appear for unfair terms, such as interest above Thailand's 15% legal cap for loans between individuals. The lender holds **Send to borrower** for 1.5 s.
 2. **Receive an agreement.** The borrower's phone listens, then shows the agreement in Thai and English, can read it aloud, and shows the match code. Both people check that their codes match.
 3. **Sign.** The borrower holds **Sign** for 1.5 s. The lender's phone checks the signature, signs automatically, and sends its signature back.

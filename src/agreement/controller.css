@@ -328,3 +328,6 @@ button .bi > [lang="en"], button.bi > [lang="en"] { color: inherit; opacity: 0.8
 }
 
 .home-how li.bi { display: list-item; }
+
+/* Titles are full-strength text (an older rule greys spans inside h1). */
+.agreement-app h1 .bi, .agreement-app h1 span { color: var(--text); font-weight: inherit; }
