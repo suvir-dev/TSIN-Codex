@@ -9,9 +9,21 @@ This document is the reference for the messages, the signing rules, and the hand
 1. **The lender fills in the terms.** They type them, or describe the deal (typed or spoken, Thai or English) and the AI fills the form. The lender checks every field. Red flags are shown, for example interest above Thailand's 15% legal cap for loans between individuals (Civil and Commercial Code s.654). The lender holds **Send to borrower** for 1.5 s.
 2. **The lender's phone chirps the terms.** The borrower's phone shows the agreement in Thai and English, can read it aloud, and shows the match code. Both people check that their codes match.
 3. **The borrower holds Sign for 1.5 s**, and their phone chirps their signature. The lender's phone checks it, signs automatically, and chirps the lender's signature back.
-4. **A phone shows Agreed only when it holds the terms plus both valid signatures.** Either phone can export the signed record (QR code or file), and anyone can check a record.
+4. **A phone shows Agreed only when it holds the terms plus both valid signatures.** Once it has finished chirping, it plays a short chime, vibrates where the phone can, and shows a full-screen green "ตกลงกันแล้ว / Agreed" panel with a summary. iPhones have no vibration API for web pages, so the panel and chime are the dependable confirmation there. Either phone can export the signed record (QR code or file), and anyone can check a record.
 
 Nothing needs a network connection except the optional AI step.
+
+## Interest and the payment schedule (a form helper only)
+
+The lender doesn't type the amount per payment. They enter the amount, an interest rate (% per month or % per year), how long to repay (days, weeks or months), and how often to pay (chips: daily, weekly, every 2 weeks, monthly, or once at the end). The form works out the schedule (`src/agreement/schedule.ts`) with simple, flat interest, the way informal Thai loans are usually quoted:
+
+- % per year = 12 × % per month, and 0% is allowed. A month is 30 days.
+- Total interest = amount × (yearly rate ÷ 100) × (repayment days ÷ 365). Total to repay = amount + total interest.
+- Days between payments: daily 1, weekly 7, every 2 weeks 14, monthly 30. Number of payments = max(1, floor(repayment days ÷ days between)), at most 120. "Once at the end" is one payment on the last day, at most 365 days away.
+- Amount per payment = total to repay ÷ number of payments, **rounded up** to whole baht. The form says when rounding added a few baht.
+- The first payment defaults to today + days between, and can be changed.
+
+**The interest rate is not sent and not signed.** The terms message is exactly as above: the amount lent, the number of payments, the amount per payment and the days between them. Both phones work out the total interest in baht, and the real yearly cost, from those same signed numbers, so they always show identical figures. The real yearly cost is the effective rate used by the red flags. The form shows it next to the rate the lender typed, because a flat rate understates the true cost.
 
 ## Messages
 
@@ -106,7 +118,9 @@ A record is **valid** only if all of these hold:
 3. the borrower's signature verifies over the terms
 4. the lender's signature verifies over the terms plus the borrower's key
 
-`verifySignedAgreement` returns the reason in Thai and English when any of these fails. Changing any byte of the terms makes the borrower's signature fail. Swapping or replacing a signature or key makes one of the checks fail.
+`verifySignedAgreement` returns the reason in Thai and English when any of these fails.
+
+**The downloaded file** (`chirp-agreement-YYYY-MM-DD-<borrower>.json`) is JSON that a person can read: a plain summary, the people, the amounts in baht, every payment date in Thai and English, the match code, how to check it, and the record line itself. **Check a record** reads either this file or an older one, because it only looks at the record line. The check shows whether the record is genuine and unchanged. It doesn't prove who the people really are. Changing any byte of the terms makes the borrower's signature fail. Swapping or replacing a signature or key makes one of the checks fail.
 
 ## The handshake
 
@@ -141,7 +155,7 @@ Rules:
 The lender can describe the deal instead of typing every field. The browser sends the typed text, or a short recording (at most 30 s), to `POST /api/extract-terms` on the app's own server (`server/extract-terms.ts`). The server calls OpenAI's API:
 
 - **Speech to text:** `gpt-transcribe` (override with `OPENAI_TRANSCRIBE_MODEL`), with Thai and English language hints.
-- **Terms extraction:** Structured Outputs with a strict JSON schema matching the terms, plus `unsure`, the fields the model had to guess. The model is `gpt-6.2-sol` (override with `OPENAI_EXTRACT_MODEL`).
+- **Terms extraction:** Structured Outputs with a strict JSON schema of the form's own fields (names, amount, rate and its unit, how long to repay, how often, first payment date, late fee), plus `unsure`, the fields the model had to guess. The form then works out the payments. The model is `gpt-6.2-sol` (override with `OPENAI_EXTRACT_MODEL`).
   - The instructions include today's date in Asia/Bangkok, so "next Friday" or "สิ้นเดือนหน้า" (end of next month) become real dates.
   - The model is told to extract only what was said, never invent values, and treat Thai number words as numbers.
   - Values outside the record's limits are dropped and marked unsure.
@@ -173,8 +187,20 @@ These ran in desktop Chrome (headless, phone-sized viewport) with Chrome's fake 
 - **After Agreed:** the QR code and the Download and Copy buttons appeared. The agreement was saved under **My agreements** and reopened from there.
 - **Check a record:** a valid record showed "Both signatures valid". With one character changed it failed with a reason.
 - **The live site:** https://tsin-codex.vercel.app passed the Sound test and **Simulate agreement**.
-- **AI endpoint:** one real request in English and one in Thai returned correct terms and dates in about 5.5 s each.
+- **AI endpoint:** one real request in English and one in Thai returned correct terms and dates in about 5.5 s each. After the form changed to rate and schedule fields, a Thai request ("…ยืมห้าพันบาท ดอกร้อยละสองต่อเดือน ผ่อนทุกอาทิตย์ สิบอาทิตย์…") returned ฿5,000, 2% per month, weekly, 10 weeks.
+- **Microphone during chirps:** with the first microphone request delayed 2.5 s like a real permission prompt, the borrower's phone closed its microphone while chirping its signature, reopened it afterwards, and reached Agreed. The lender's automatic reply was also sent with the microphone closed.
+- **New form and practice run:** "Try an example" filled the rate and schedule form, and the summary card showed the payments, the interest and the real yearly cost. The lender flow reached Agreed. The practice run filled all five steps.
 
 ### On real phones
 
-**Not yet tested** as of 28 Nov 2026. Record the two phone models, browsers, distance and results here after the first two-phone run (see [TESTING.md](TESTING.md)).
+| Date | Phones and browsers | What happened |
+| --- | --- | --- |
+| 28 Nov 2026 | iPhones, Safari (models and iOS versions not recorded) | The terms reached the borrower, but the lender never recognised the borrower's signature, even after Send again. **Cause:** the first permission prompt made the app keep the microphone open while chirping, which plays sound quietly on phones. Fixed in #37 (the microphone now closes before every chirp). |
+
+Not yet re-tested on real phones after #37, or with the new form, chime, haptic and success panel (#46–#53). For each run, add a row with:
+- the phone models, iOS or Android version, and browser
+- the distance between the phones
+- whether the agreement completed
+- on iPhone, whether each of these was observed: the chime (silent switch on and off), the haptic on Sign release, the haptic at Agreed, and the haptic on Done
+
+Only record what was actually observed. See [TESTING.md](TESTING.md).
