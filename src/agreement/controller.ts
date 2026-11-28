@@ -18,7 +18,8 @@ import type { FeedbackEvent } from "./feedback";
 import { createHandshake, signedAgreementOf, step } from "./handshake";
 import { getLang, hasChosenLang, setLang, tr } from "./lang";
 import type { HandshakeState, HandshakeStep, Phase } from "./handshake";
-import { mountRecordChecker, mountRecordExport, recordFile } from "./export";
+import { mountRecordChecker, mountRecordExport } from "./export";
+import { downloadAgreementPdf } from "./agreement-pdf";
 import { agreementSummary } from "./summary";
 import { mountHistory, saveAgreement } from "./history";
 import { createHoldButton } from "./hold-button";
@@ -358,14 +359,10 @@ export function mountAgreementApp(root: HTMLElement, options: AgreementAppOption
   }
 
   function downloadRecord(agreement: SignedAgreement): void {
-    const file = safely(() => recordFile(agreement), null);
-    if (!file) return;
-    const url = URL.createObjectURL(new Blob([file.json], { type: "application/json" }));
-    const link = h("a", { href: url, download: file.name }) as HTMLAnchorElement;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    void downloadAgreementPdf(agreement).catch((failure) => {
+      error = { th: "สร้างไฟล์ PDF ไม่ได้ ลองอีกครั้ง", en: failure instanceof Error ? failure.message : "The PDF couldn't be made. Try again." };
+      update();
+    });
   }
 
   function showSuccess(agreement: SignedAgreement): void {
